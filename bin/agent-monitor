@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Launch the always-on Claude Code monitor sidebar.
+# Resolve this script's real dir even when invoked via a PATH symlink.
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do
+  tgt="$(readlink "$src")"
+  case "$tgt" in /*) src="$tgt" ;; *) src="$(cd "$(dirname "$src")" && pwd)/$tgt" ;; esac
+done
+dir="$(cd "$(dirname "$src")/.." && pwd)"
+exec "$dir/scripts/tui.sh" "$@"
