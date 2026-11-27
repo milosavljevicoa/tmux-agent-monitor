@@ -12,7 +12,7 @@ target="$(cm_tmux display-message -p -t "$pid" '#{session_name}:#{window_index}'
 cm_state_set "$pid" unseen 0   # looking at it clears the "unseen" badge
 
 if [ -n "${TMUX:-}" ]; then
-  # Invoked from inside tmux (e.g. a popup): act on the current client.
+  # Invoked from inside tmux: act on the current client.
   cm_tmux switch-client -t "$target" 2>/dev/null
 else
   # Invoked from outside tmux (e.g. an always-on side pane in another terminal):

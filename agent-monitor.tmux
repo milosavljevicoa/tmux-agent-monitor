@@ -1,16 +1,10 @@
 #!/usr/bin/env bash
 # tmux-agent-monitor — TPM entry point.
-# Binds the popup and installs a focus hook. Status detection needs no setup;
-# desktop notifications are opt-in via hooks/install.sh (see README).
+# Installs a focus hook. Status detection needs no setup; the dashboard runs as
+# an always-on side pane via `agent-monitor` (see README). Desktop notifications
+# are opt-in via hooks/install.sh.
 CURRENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$CURRENT_DIR/scripts/helpers.sh"
-
-key="$(get_tmux_option @agent_monitor_key a)"
-pw="$(get_tmux_option @agent_monitor_popup_width 70%)"
-ph="$(get_tmux_option @agent_monitor_popup_height 60%)"
-
-# prefix + <key> → popup dashboard (requires tmux >= 3.2 for display-popup)
-tmux bind-key "$key" display-popup -E -w "$pw" -h "$ph" "$CURRENT_DIR/scripts/popup.sh"
 
 # Clear a pane's "unseen" badge when you focus it.
 # pane-focus-in is a pane-scoped hook → set with -gp. Append (never clobber a

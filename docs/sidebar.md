@@ -7,7 +7,7 @@ switches your main tmux client to the selected window.
 > Your login shell must **not** auto-attach tmux for the split to be "outside"
 > tmux. If yours does, start the split with `env -u TMUX agent-monitor` won't
 > help (the shell is already attached) — instead launch it from a terminal
-> profile/command that doesn't attach, or use the tmux popup (`prefix + a`).
+> profile/command that doesn't attach.
 
 ## Ghostty
 

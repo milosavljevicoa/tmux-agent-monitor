@@ -52,11 +52,7 @@ run-shell '~/.tmux/plugins/tmux-agent-monitor/agent-monitor.tmux'
 
 ## Usage
 
-### Popup (on demand)
-
-Press <kbd>prefix</kbd> + <kbd>a</kbd> anywhere. A picker overlays the current session; move with ↑/↓ (or type to filter), press <kbd>Enter</kbd> to jump to that window and close the popup.
-
-### Always-on sidebar (recommended)
+### Always-on sidebar
 
 Run the monitor in a narrow split **beside** your tmux pane — in a separate terminal split **outside** tmux (e.g. a Ghostty split). It stays visible through every tmux window/session switch, and <kbd>Enter</kbd> switches your **main** tmux client to the selected window while the sidebar stays put.
 
@@ -90,16 +86,12 @@ Set before the `run '.../tpm'` line.
 | Option | Default | Description |
 | --- | --- | --- |
 | `@agent_monitor_commands` | `claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush` | Space-separated `pane_current_command` names to treat as agents |
-| `@agent_monitor_key` | `a` | Prefix key that opens the popup |
-| `@agent_monitor_popup_width` | `70%` | Popup width |
-| `@agent_monitor_popup_height` | `60%` | Popup height |
 | `@agent_monitor_refresh` | `1.5` | Side-pane refresh interval (seconds) |
 | `@agent_monitor_notify` | `on` | Master switch for notifications |
 | `@agent_monitor_notify_done` | `on` | Notify on "done" (set `off` for attention-only) |
 | `@agent_monitor_icons` | `unicode` | `unicode` or `ascii` status icons |
 
 ```tmux
-set -g @agent_monitor_key 'C'
 set -g @agent_monitor_commands 'claude codex aider'   # only these
 set -g @agent_monitor_notify_done 'off'
 ```
@@ -108,8 +100,7 @@ set -g @agent_monitor_notify_done 'off'
 
 ## Requirements
 
-* **tmux ≥ 3.2** (for `display-popup`; the side pane works on older)
-* **fzf** — for the popup picker (falls back to the TUI if absent)
+* **tmux** — any reasonably recent version; the side pane drives it from outside
 * **jq** — only for the hooks installer
 * A notifier: `terminal-notifier` or `osascript` (macOS), or `notify-send` (Linux). Falls back to a tmux message.
 
