@@ -23,6 +23,22 @@ cm_tmux() {
   else return 127; fi
 }
 
+# Register the pane-focus-in hook that clears a pane's "unseen" badge when you
+# focus it inside tmux. The sidebar calls this at startup, so the hook rides on
+# the running server and re-applies after a tmux restart — no plugin or config
+# line needed. pane-focus-in is pane-scoped, so it needs -gp (see show-hooks
+# -gp). We append (-a) to never clobber a user's own hook, tag the command with
+# an inert "# tmux-agent-monitor" comment so the dedupe guard works regardless
+# of install path, and stay silent/non-fatal when no tmux server is running.
+cm_install_focus_hook() {
+  command -v tmux >/dev/null 2>&1 || return 0
+  cm_tmux show-hooks -gp 2>/dev/null | grep -q 'tmux-agent-monitor' && return 0
+  local scripts; scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  cm_tmux set-hook -gpa pane-focus-in \
+    "run-shell -b \"$scripts/state.sh seen '#{pane_id}' # tmux-agent-monitor\"" \
+    2>/dev/null || true
+}
+
 cm_now() { date +%s; }
 
 cm_fresh() { # cm_fresh <ts> -> 0 if within TTL
