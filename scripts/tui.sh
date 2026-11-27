@@ -13,6 +13,11 @@ refresh="$(get_tmux_option @agent_monitor_refresh 1.5)"
 icons="$(get_tmux_option @agent_monitor_icons unicode)"
 sel=0
 
+# Make focusing an agent pane inside tmux clear its "unseen"/done badge. Done
+# here (not in a tmux plugin) so there's nothing to install — it re-applies on
+# every launch and survives tmux server restarts.
+cm_install_focus_hook
+
 # bash 3.2 (macOS default) only accepts integer `read -t` timeouts and lacks
 # mapfile — pick timeouts accordingly so we run everywhere.
 if [ "${BASH_VERSINFO[0]:-3}" -ge 4 ]; then

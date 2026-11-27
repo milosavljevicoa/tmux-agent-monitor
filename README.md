@@ -30,25 +30,14 @@ Only sessions that actually have an agent pane are shown, and only the windows r
 
 ## Install
 
-### With [TPM](https://github.com/tmux-plugins/tpm) (recommended)
-
-```tmux
-# ~/.tmux.conf  (or ~/.config/tmux/tmux.conf)
-set -g @plugin 'milosavljevicoa/tmux-agent-monitor'
-run '~/.tmux/plugins/tpm/tpm'   # keep this last
-```
-
-Then press <kbd>prefix</kbd> + <kbd>I</kbd> to install. Pin a release with `...tmux-agent-monitor#v1.0.0`.
-
-### Without TPM
+There's no tmux plugin to load — clone the repo and put the launcher on your `PATH`:
 
 ```bash
-git clone https://github.com/milosavljevicoa/tmux-agent-monitor ~/.tmux/plugins/tmux-agent-monitor
+git clone https://github.com/milosavljevicoa/tmux-agent-monitor ~/.local/share/tmux-agent-monitor
+ln -s ~/.local/share/tmux-agent-monitor/bin/agent-monitor ~/.local/bin/agent-monitor
 ```
-```tmux
-# in tmux.conf
-run-shell '~/.tmux/plugins/tmux-agent-monitor/agent-monitor.tmux'
-```
+
+Then run `agent-monitor` (see below). That's the whole install — no `~/.tmux.conf` changes required. Desktop notifications are a separate opt-in step.
 
 ## Usage
 
@@ -57,10 +46,12 @@ run-shell '~/.tmux/plugins/tmux-agent-monitor/agent-monitor.tmux'
 Run the monitor in a narrow split **beside** your tmux pane — in a separate terminal split **outside** tmux (e.g. a Ghostty split). It stays visible through every tmux window/session switch, and <kbd>Enter</kbd> switches your **main** tmux client to the selected window while the sidebar stays put.
 
 ```bash
-agent-monitor      # installed on your PATH; or run scripts/tui.sh directly
+agent-monitor      # on your PATH; or run scripts/tui.sh directly
 ```
 
 Why outside tmux: a single tmux client can't pin one pane while the area around it switches windows (and tmux blocks a pane from re-attaching the same server). A separate split drives tmux from the outside, so nothing can hide it. The TUI auto-adapts to narrow widths.
+
+On launch it also registers a tmux `pane-focus-in` hook so that focusing an agent pane **directly inside tmux** clears its "unseen"/done badge (jumping from the sidebar already does). The hook is appended without clobbering your own, rides on the running tmux server, and re-applies every launch — so it needs no config line and survives tmux restarts.
 
 <kbd>j</kbd>/<kbd>k</kbd> or ↑/↓ move · <kbd>Enter</kbd> jump · <kbd>r</kbd> refresh · <kbd>q</kbd> quit.
 
@@ -81,7 +72,7 @@ It backs up `settings.json`, is idempotent, and leaves your other hooks intact. 
 
 ## Options
 
-Set before the `run '.../tpm'` line.
+These are read as tmux options, so set them in your `~/.tmux.conf` (they're optional — the defaults work out of the box):
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -108,7 +99,7 @@ No Perl/Python required — title parsing is pure shell. Tested on macOS and Lin
 
 ## Uninstall
 
-Remove the `@plugin` line (and run `prefix` + <kbd>alt</kbd> + <kbd>u</kbd> via TPM), then `hooks/uninstall.sh` if you installed the hooks.
+Stop running `agent-monitor`, remove the symlink and the clone, and run `hooks/uninstall.sh` if you installed the hooks. The `pane-focus-in` hook is runtime-only — it clears itself the next time your tmux server restarts (or run `tmux set-hook -gpu pane-focus-in` to drop it immediately; note that also removes any of your own pane-focus-in hooks).
 
 ## License
 

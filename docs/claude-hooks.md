@@ -16,7 +16,7 @@ The dashboard reads **working** / **idle** straight from the pane title, so it w
 | `Stop` | `scripts/notify.sh done` | mark pane done + notify |
 | `UserPromptSubmit` | `scripts/state.sh working` | mark pane working, clear flags |
 
-Each writes a tiny per-pane state file under `${XDG_STATE_HOME:-~/.local/state}/tmux-agent-monitor/`, keyed by `$TMUX_PANE`. A tmux `pane-focus-in` hook clears the "unseen" badge when you look at a pane.
+Each writes a tiny per-pane state file under `${XDG_STATE_HOME:-~/.local/state}/tmux-agent-monitor/`, keyed by `$TMUX_PANE`. Separately, the `agent-monitor` sidebar registers a tmux `pane-focus-in` hook at startup that clears the "unseen" badge when you focus a pane — independent of these Claude Code hooks.
 
 ## Safety
 

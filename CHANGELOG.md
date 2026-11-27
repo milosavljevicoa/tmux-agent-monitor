@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- No longer a tmux plugin. Dropped the `agent-monitor.tmux` TPM entry point;
+  install is now just putting `agent-monitor` on your `PATH`. The `pane-focus-in`
+  hook that clears a pane's "unseen" badge is now registered by the sidebar at
+  startup (idempotent, appends without clobbering your own hook, survives tmux
+  server restarts), so no `~/.tmux.conf` line is required.
+
 ### Fixed
 - A finished pane no longer flips from `done` to `needs attention`. Claude Code's
   `Notification` hook fires the idle "waiting for your input" message ~60s after a
