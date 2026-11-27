@@ -11,7 +11,18 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 event="${1:-}"
 pane="${TMUX_PANE:-}"
 payload="$(cat 2>/dev/null)"   # Claude hook JSON on stdin (best-effort)
+msg="$(printf '%s' "$payload" | jq -r '.message // empty' 2>/dev/null || true)"
 [ -n "$pane" ] || exit 0       # not inside tmux → nothing to track
+
+# Claude Code's Notification hook fires both for genuine attention (permission
+# prompts) and for the idle "Claude is waiting for your input" message that lands
+# ~60s after a turn *ends*. The latter is not attention — the agent already
+# finished — so re-classify it as done. Without this, a finished pane that sits
+# unattended flips from "done" back to "needs attention". Real permission prompts
+# still come through PermissionRequest (and other Notification messages).
+case "$msg" in
+  *"waiting for your input"*) [ "$event" = "attention" ] && event="done" ;;
+esac
 
 # 1) stamp authoritative state
 now="$(cm_now)"
@@ -37,7 +48,7 @@ cm_state_set "$pane" last_notify_ts "$now"
 loc="$(cm_tmux display-message -p -t "$pane" '#{session_name}:#{window_name}' 2>/dev/null)"
 agent="$(cm_tmux display-message -p -t "$pane" '#{pane_current_command}' 2>/dev/null)"
 label="${agent:-Agent}"
-extra="$(printf '%s' "$payload" | jq -r '.message // empty' 2>/dev/null || true)"
+extra="$msg"
 case "$event" in
   attention) title="⚠ ${label} needs you"; body="${loc}${extra:+ — $extra}" ;;
   done)      title="✓ ${label} done";      body="$loc" ;;

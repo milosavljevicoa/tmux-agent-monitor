@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- A finished pane no longer flips from `done` to `needs attention`. Claude Code's
+  `Notification` hook fires the idle "waiting for your input" message ~60s after a
+  turn ends; `notify.sh` now re-classifies that message as `done` instead of
+  `attention`. Genuine permission prompts (via `PermissionRequest` and other
+  `Notification` messages) still surface as `needs attention`.
+
 ### Added
 - Multi-agent support: detects any terminal coding agent (Claude Code, Codex,
   Copilot CLI, Gemini CLI, aider, …) via the configurable `@agent_monitor_commands`
