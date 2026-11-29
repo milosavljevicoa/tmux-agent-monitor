@@ -109,7 +109,12 @@ Apply SOLID principles where they reduce real complexity — not as a ritual:
 Write readable code over clever code:
 - Names that explain intent; short functions; no unnecessary abstraction.
 - No dead code, no speculative "we might need this later" types or functions.
-- Comments only when the *why* is non-obvious to a future reader.
+
+Keep comments to a minimum:
+- Only comment code that is genuinely ambiguous or hard to reason about — the *why* behind a
+  non-obvious choice. If the code reads clearly on its own, leave it uncommented.
+- Never write a comment that refers to a spec, a spec number, or the fact that something was
+  implemented from a spec. Code must stand on its own with no trace of the spec that produced it.
 
 ## Architectural Decision Protocol
 
