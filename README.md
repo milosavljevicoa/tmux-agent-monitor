@@ -16,9 +16,11 @@ A tmux dashboard for everyone running multiple terminal **coding agents** — [C
   j/k move · enter jump · r refresh · q quit
 ```
 
+The whole tool is a single self-contained Rust binary, `agent-monitor`.
+
 ## Why
 
-If you run several coding agents in parallel across tmux sessions, there's no single place to see which one is stuck on a permission prompt, which finished, and which is still grinding. This plugin is that place.
+If you run several coding agents in parallel across tmux sessions, there's no single place to see which one is stuck on a permission prompt, which finished, and which is still grinding. This tool is that place.
 
 ## How it detects status (no setup required)
 
@@ -30,24 +32,34 @@ Only sessions that actually have an agent pane are shown, and only the windows r
 
 ## Install
 
-There's no tmux plugin to load — clone the repo and put the launcher on your `PATH`:
+Build and install the binary with Cargo (needs a [Rust toolchain](https://rustup.rs/)):
 
 ```bash
-git clone https://github.com/milosavljevicoa/tmux-agent-monitor ~/.local/share/tmux-agent-monitor
-ln -s ~/.local/share/tmux-agent-monitor/bin/agent-monitor ~/.local/bin/agent-monitor
+git clone https://github.com/milosavljevicoa/tmux-agent-monitor
+cd tmux-agent-monitor
+cargo install --path .
 ```
 
-Then run `agent-monitor` (see below). That's the whole install — no `~/.tmux.conf` changes required. Desktop notifications are a separate opt-in step.
+This installs `agent-monitor` into `~/.cargo/bin`, which `rustup` already puts on your `PATH`. To upgrade after pulling new changes, reinstall over the old binary:
+
+```bash
+cargo install --path . --force
+```
+
+That's the whole install — no `~/.tmux.conf` changes required. Desktop notifications are a separate opt-in step (see below).
 
 ## Usage
 
+```bash
+agent-monitor                 # launch the always-on sidebar (TUI)
+agent-monitor collect         # print one TSV row per agent pane
+agent-monitor install-hooks   # opt in to Claude Code notifications (see below)
+agent-monitor uninstall-hooks # remove them
+```
+
 ### Always-on sidebar
 
-Run the monitor in a narrow split **beside** your tmux pane — in a separate terminal split **outside** tmux (e.g. a Ghostty split). It stays visible through every tmux window/session switch, and <kbd>Enter</kbd> switches your **main** tmux client to the selected window while the sidebar stays put.
-
-```bash
-agent-monitor      # on your PATH; or run scripts/tui.sh directly
-```
+Run `agent-monitor` with no arguments in a narrow split **beside** your tmux pane — in a separate terminal split **outside** tmux (e.g. a Ghostty split). It stays visible through every tmux window/session switch, and <kbd>Enter</kbd> switches your **main** tmux client to the selected window while the sidebar stays put.
 
 Why outside tmux: a single tmux client can't pin one pane while the area around it switches windows (and tmux blocks a pane from re-attaching the same server). A separate split drives tmux from the outside, so nothing can hide it. The TUI auto-adapts to narrow widths.
 
@@ -59,16 +71,29 @@ See [docs/sidebar.md](docs/sidebar.md) for Ghostty/iTerm/kitty split keybinds an
 
 ## Notifications (opt-in)
 
-Status detection needs nothing, but desktop notifications for **needs attention** and **done** require Claude Code hooks. This is a separate, explicit step because it edits `~/.claude/settings.json`:
+Status detection needs nothing, but desktop notifications for **needs attention** and **done** require Claude Code hooks. This is a separate, explicit step because it edits `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`:
 
 ```bash
-~/.tmux/plugins/tmux-agent-monitor/hooks/install.sh
-# add --prune-noisy if you already have a "notify on every Stop" hook and
-# want this plugin's focus-aware one to be the only notifier:
-~/.tmux/plugins/tmux-agent-monitor/hooks/install.sh --prune-noisy
+agent-monitor install-hooks
+# add --prune-noisy if you already have a "notify on every Stop" hook and want
+# this tool's focus-aware one to be the only notifier:
+agent-monitor install-hooks --prune-noisy
 ```
 
-It backs up `settings.json`, is idempotent, and leaves your other hooks intact. Notifications are **suppressed when you're already looking at that pane**, labeled with `session:window`, and (on macOS with `terminal-notifier`) jump to the pane when clicked. Remove them with `hooks/uninstall.sh`. See [docs/claude-hooks.md](docs/claude-hooks.md).
+`install-hooks` backs up `settings.json` first (to `settings.json.ccmon-backup.<timestamp>`), is idempotent, leaves your other hooks intact, and records the binary's **absolute path** (`~/.cargo/bin/agent-monitor`). If you move the binary, re-run `install-hooks`. It writes native JSON — no `jq` required. Remove the entries with:
+
+```bash
+agent-monitor uninstall-hooks                     # remove our entries
+agent-monitor uninstall-hooks --restore <backup>  # or restore a full backup
+```
+
+See [docs/claude-hooks.md](docs/claude-hooks.md).
+
+> **Notifications are currently minimal (Level 1).** You get **one** desktop
+> notification on attention/done, **suppressed when you're already focused on
+> that pane** (focus-suppression is kept). There is **no** debounce and **no**
+> click-to-jump right now. This is a temporary downgrade from the old bash
+> behavior and will be redesigned later.
 
 ## Options
 
@@ -78,28 +103,44 @@ These are read as tmux options, so set them in your `~/.tmux.conf` (they're opti
 | --- | --- | --- |
 | `@agent_monitor_commands` | `claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush` | Space-separated `pane_current_command` names to treat as agents |
 | `@agent_monitor_refresh` | `1.5` | Side-pane refresh interval (seconds) |
-| `@agent_monitor_notify` | `on` | Master switch for notifications |
-| `@agent_monitor_notify_done` | `on` | Notify on "done" (set `off` for attention-only) |
+| `@agent_monitor_notify` | `on` | Master switch for notifications (`on` / `off`) |
 | `@agent_monitor_icons` | `unicode` | `unicode` or `ascii` status icons |
 
 ```tmux
 set -g @agent_monitor_commands 'claude codex aider'   # only these
-set -g @agent_monitor_notify_done 'off'
+set -g @agent_monitor_notify 'off'                    # silence notifications
 ```
+
+> `@agent_monitor_notify_done` has been **removed**. The only notification switch
+> is now the master `@agent_monitor_notify` (on|off).
+
+The following environment variables are also honored:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CM_STATE_DIR` | `${XDG_STATE_HOME:-~/.local/state}/tmux-agent-monitor` | Where per-pane state files live |
+| `CM_ATTENTION_TTL` | `21600` | Seconds a `needs attention` stamp stays fresh |
+| `CM_AGENTS_DEFAULT` | built-in list | Override the default agent command list |
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | Directory holding `settings.json` for `install-hooks` |
 
 > **Detecting more agents:** matching is by process name, so an agent only shows up if it runs as a distinctly-named binary (e.g. `claude`, `codex`). Agents that run as `node` or `python` can't be matched by name without catching every unrelated node/python process, so they're left out of the default — add their real command name if it is distinct.
 
 ## Requirements
 
 * **tmux** — any reasonably recent version; the side pane drives it from outside
-* **jq** — only for the hooks installer
+* A **Rust toolchain** to build/install (`cargo install --path .`)
 * A notifier: `terminal-notifier` or `osascript` (macOS), or `notify-send` (Linux). Falls back to a tmux message.
 
-No Perl/Python required — title parsing is pure shell. Tested on macOS and Linux.
+No `jq` required — `settings.json` editing is now native. Tested on macOS and Linux.
 
 ## Uninstall
 
-Stop running `agent-monitor`, remove the symlink and the clone, and run `hooks/uninstall.sh` if you installed the hooks. The `pane-focus-in` hook is runtime-only — it clears itself the next time your tmux server restarts (or run `tmux set-hook -gpu pane-focus-in` to drop it immediately; note that also removes any of your own pane-focus-in hooks).
+```bash
+agent-monitor uninstall-hooks   # if you installed the Claude Code hooks
+cargo uninstall agent-monitor   # remove the binary
+```
+
+The `pane-focus-in` hook is runtime-only — it clears itself the next time your tmux server restarts (or run `tmux set-hook -gpu pane-focus-in` to drop it immediately; note that also removes any of your own pane-focus-in hooks).
 
 ## License
 

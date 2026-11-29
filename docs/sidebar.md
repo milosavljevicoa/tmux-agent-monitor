@@ -1,6 +1,6 @@
 # Always-on sidebar
 
-Run `agent-monitor` (or `scripts/tui.sh`) in a narrow terminal split that sits
+Run `agent-monitor` in a narrow terminal split that sits
 **outside** tmux. It stays visible while you move around tmux, and <kbd>Enter</kbd>
 switches your main tmux client to the selected window.
 
