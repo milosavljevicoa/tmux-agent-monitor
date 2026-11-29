@@ -4,6 +4,7 @@
 //! format switched from `key=value` lines to JSON.
 
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -141,8 +142,87 @@ pub fn set_done(pane_id: &str) {
     save(pane_id, &st);
 }
 
-/// Delete every `pane-*.json` whose id is not in `live_ids`. Mirrors
-/// `cm_state_gc`. `live_ids` may contain ids with or without a leading `%`.
+/// Path to a pane's subagent append-log: `<dir>/pane-<id>.subagents`.
+pub fn subagents_file(pane_id: &str) -> PathBuf {
+    state_dir().join(format!("pane-{}.subagents", pane_num(pane_id)))
+}
+
+/// Replace every `\r`, `\n`, `\t` with a space, then trim. Guarantees one event
+/// is exactly one line and the tab split stays unambiguous.
+fn sanitize_field(s: &str) -> String {
+    s.replace(['\r', '\n', '\t'], " ").trim().to_string()
+}
+
+/// Append a line to a pane's subagent log. Best-effort: no-op on any I/O error.
+fn append_subagent_line(pane_id: &str, line: &str) {
+    let path = subagents_file(pane_id);
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
+/// Record a subagent spawn (a `start` line). Best-effort, no-op on any error.
+pub fn append_subagent(pane_id: &str, id: &str, kind: &str, desc: &str) {
+    let line = format!(
+        "start\t{}\t{}\t{}\n",
+        sanitize_field(id),
+        sanitize_field(kind),
+        sanitize_field(desc),
+    );
+    append_subagent_line(pane_id, &line);
+}
+
+/// Record a subagent completion (a `done` line). Best-effort, no-op on any error.
+pub fn complete_subagent(pane_id: &str, id: &str) {
+    let line = format!("done\t{}\n", sanitize_field(id));
+    append_subagent_line(pane_id, &line);
+}
+
+/// Load the currently-running subagents: starts minus matching dones, in spawn
+/// (file) order. Returns `(kind, desc)` pairs. Missing/unreadable file → empty.
+pub fn load_subagents(pane_id: &str) -> Vec<(String, String)> {
+    let Ok(text) = fs::read_to_string(subagents_file(pane_id)) else {
+        return Vec::new();
+    };
+
+    let mut starts: Vec<(String, String, String)> = Vec::new();
+    let mut done: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let mut fields = line.splitn(4, '\t');
+        match fields.next() {
+            Some("start") => {
+                let id = fields.next().unwrap_or("").to_string();
+                let kind = fields.next().unwrap_or("").to_string();
+                let desc = fields.next().unwrap_or("").to_string();
+                starts.push((id, kind, desc));
+            }
+            Some("done") => {
+                if let Some(id) = fields.next() {
+                    done.insert(id.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    starts
+        .into_iter()
+        .filter(|(id, _, _)| !done.contains(id))
+        .map(|(_, kind, desc)| (kind, desc))
+        .collect()
+}
+
+/// Remove a pane's subagent log. Best-effort.
+pub fn clear_subagents(pane_id: &str) {
+    let _ = fs::remove_file(subagents_file(pane_id));
+}
+
+/// Delete every `pane-*.json` and `pane-*.subagents` whose id is not in
+/// `live_ids`. Mirrors `cm_state_gc`. `live_ids` may contain ids with or without
+/// a leading `%`.
 pub fn gc(live_ids: &[String]) {
     let live: Vec<&str> = live_ids.iter().map(|s| pane_num(s)).collect();
     let dir = state_dir();
@@ -152,10 +232,9 @@ pub fn gc(live_ids: &[String]) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        let Some(id) = name
-            .strip_prefix("pane-")
-            .and_then(|s| s.strip_suffix(".json"))
-        else {
+        let Some(id) = name.strip_prefix("pane-").and_then(|s| {
+            s.strip_suffix(".json").or_else(|| s.strip_suffix(".subagents"))
+        }) else {
             continue;
         };
         if !live.contains(&id) {
@@ -296,6 +375,103 @@ mod tests {
         let d = load("%3");
         assert_eq!(d.state.as_deref(), Some("idle"));
         assert_eq!(d.unseen, 1);
+    }
+
+    #[test]
+    fn subagent_start_then_load_round_trip() {
+        let (_guard, _dir) = with_temp_dir();
+        append_subagent("%1", "t1", "code-reviewer", "review auth");
+        assert_eq!(
+            load_subagents("%1"),
+            vec![("code-reviewer".to_string(), "review auth".to_string())]
+        );
+    }
+
+    #[test]
+    fn subagent_start_then_matching_done_loads_empty() {
+        let (_guard, _dir) = with_temp_dir();
+        append_subagent("%1", "t1", "code-reviewer", "review auth");
+        complete_subagent("%1", "t1");
+        assert!(load_subagents("%1").is_empty());
+    }
+
+    #[test]
+    fn subagent_done_for_other_id_leaves_start_visible() {
+        let (_guard, _dir) = with_temp_dir();
+        append_subagent("%1", "t1", "code-reviewer", "review auth");
+        complete_subagent("%1", "t2");
+        assert_eq!(
+            load_subagents("%1"),
+            vec![("code-reviewer".to_string(), "review auth".to_string())]
+        );
+    }
+
+    #[test]
+    fn subagent_two_starts_accumulate_in_order() {
+        let (_guard, _dir) = with_temp_dir();
+        append_subagent("%1", "t1", "code-reviewer", "review auth");
+        append_subagent("%1", "t2", "tester", "write tests");
+        assert_eq!(
+            load_subagents("%1"),
+            vec![
+                ("code-reviewer".to_string(), "review auth".to_string()),
+                ("tester".to_string(), "write tests".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn subagent_sanitize_collapses_control_chars_to_one_line() {
+        let (_guard, _dir) = with_temp_dir();
+        append_subagent("%1", "t1", "multi\nline\tkind", "a\ndesc\twith\rchars");
+        let text = fs::read_to_string(subagents_file("%1")).unwrap();
+        assert_eq!(text.lines().count(), 1, "exactly one start line");
+        assert_eq!(
+            load_subagents("%1"),
+            vec![(
+                "multi line kind".to_string(),
+                "a desc with chars".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn subagent_empty_desc_loads_as_empty_string() {
+        let (_guard, _dir) = with_temp_dir();
+        append_subagent("%1", "t1", "code-reviewer", "");
+        assert_eq!(
+            load_subagents("%1"),
+            vec![("code-reviewer".to_string(), String::new())]
+        );
+    }
+
+    #[test]
+    fn clear_subagents_removes_file() {
+        let (_guard, _dir) = with_temp_dir();
+        append_subagent("%1", "t1", "code-reviewer", "review auth");
+        clear_subagents("%1");
+        assert!(load_subagents("%1").is_empty());
+        assert!(!subagents_file("%1").exists());
+    }
+
+    #[test]
+    fn load_subagents_missing_file_is_empty() {
+        let (_guard, _dir) = with_temp_dir();
+        assert!(load_subagents("%999").is_empty());
+    }
+
+    #[test]
+    fn gc_deletes_dead_subagents_keeps_live() {
+        let (_guard, dir) = with_temp_dir();
+        append_subagent("%1", "t1", "code-reviewer", "review auth");
+        append_subagent("%2", "t2", "tester", "write tests");
+        assert!(dir.join("pane-1.subagents").exists());
+        assert!(dir.join("pane-2.subagents").exists());
+
+        gc(&["%1".to_string()]);
+
+        assert!(dir.join("pane-1.subagents").exists(), "live id kept");
+        assert!(!dir.join("pane-2.subagents").exists(), "dead id deleted");
     }
 
     #[test]

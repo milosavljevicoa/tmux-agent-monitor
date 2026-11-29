@@ -21,6 +21,7 @@ pub struct Row {
     pub unseen: u8,
     pub agent: String,
     pub display_title: String,
+    pub subagents: Vec<(String, String)>,
 }
 
 impl Row {
@@ -115,6 +116,7 @@ pub fn collect() -> Vec<Row> {
             unseen: st.unseen,
             agent: cmd.to_string(),
             display_title: status::title_text(title).to_string(),
+            subagents: state::load_subagents(pid),
         });
     }
 

@@ -6,6 +6,8 @@
 //!   agent-monitor collect                 print one TSV row per agent pane
 //!   agent-monitor hook working            UserPromptSubmit hook (reads $TMUX_PANE)
 //!   agent-monitor hook seen <pane_id>     tmux pane-focus-in hook
+//!   agent-monitor hook subagent           PreToolUse/Task hook (records a subagent)
+//!   agent-monitor hook subagent-done      PostToolUse/Task hook (completes a subagent)
 //!   agent-monitor notify attention|done   stamp pane state on a Claude notification
 //!   agent-monitor install-hooks [--prune-noisy]
 //!   agent-monitor uninstall-hooks [--restore <backup>]
@@ -63,6 +65,14 @@ fn dispatch(argv: &[&str]) -> Result<ExitCode> {
             hooks::seen(pane_id);
             Ok(ExitCode::SUCCESS)
         }
+        ["hook", "subagent"] => {
+            hooks::run_subagent();
+            Ok(ExitCode::SUCCESS)
+        }
+        ["hook", "subagent-done"] => {
+            hooks::run_subagent_done();
+            Ok(ExitCode::SUCCESS)
+        }
         ["notify", event @ ("attention" | "done")] => {
             hooks::notify(event);
             Ok(ExitCode::SUCCESS)
@@ -100,6 +110,8 @@ fn usage() -> &'static str {
        agent-monitor collect                 print agent panes as TSV\n  \
        agent-monitor hook working\n  \
        agent-monitor hook seen <pane_id>\n  \
+       agent-monitor hook subagent\n  \
+       agent-monitor hook subagent-done\n  \
        agent-monitor notify attention|done\n  \
        agent-monitor install-hooks [--prune-noisy]\n  \
        agent-monitor uninstall-hooks [--restore <backup>]"

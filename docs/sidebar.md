@@ -9,6 +9,12 @@ switches your main tmux client to the selected window.
 > help (the shell is already attached) — instead launch it from a terminal
 > profile/command that doesn't attach.
 
+When a top-level agent spawns subagents, the ones currently running appear as
+indented, non-selectable bullets (`• <type> — <description>`) under that agent's
+row. Each bullet disappears when its subagent finishes, and the whole list is
+cleared on the agent's next turn. Bullets are decoration only: <kbd>j</kbd>/<kbd>k</kbd>
+move between agent rows, and <kbd>Enter</kbd> still jumps to the parent pane.
+
 ## Ghostty
 
 Default macOS split shortcuts: <kbd>⌘</kbd><kbd>D</kbd> (split right),

@@ -43,6 +43,7 @@ const MARKER: &str = "tmux-agent-monitor";
 pub fn run_working() {
     let Some(pane) = tmux_pane() else { return };
     state::set_working(&pane);
+    state::clear_subagents(&pane);
 }
 
 /// `hook seen <pane_id>` — from the tmux pane-focus-in hook. Clears the unseen
@@ -105,6 +106,88 @@ fn read_stdin_message() -> String {
         .and_then(|m| m.as_str())
         .unwrap_or_default()
         .to_string()
+}
+
+// --- subagent tracking (PreToolUse/PostToolUse on the Task tool) -------------
+
+/// `hook subagent` — from the PreToolUse/Task hook. Records a spawned subagent
+/// under the top-level pane (`$TMUX_PANE`). No-op when the pane is empty, the
+/// tool is not `Task`, or the Task is backgrounded. Non-fatal.
+pub fn run_subagent() {
+    let Some(pane) = tmux_pane() else { return };
+    let mut buf = String::new();
+    if std::io::stdin().read_to_string(&mut buf).is_err() {
+        return;
+    }
+    let Some((id, kind, desc)) = extract_subagent_spawn(&buf) else {
+        return;
+    };
+    state::append_subagent(&pane, &id, &kind, &desc);
+}
+
+/// `hook subagent-done` — from the PostToolUse/Task hook. Records a subagent
+/// completion so the matching entry stops showing. No-op when the pane is empty,
+/// the tool is not `Task`, or there is no `tool_use_id` to correlate. Non-fatal.
+pub fn run_subagent_done() {
+    let Some(pane) = tmux_pane() else { return };
+    let mut buf = String::new();
+    if std::io::stdin().read_to_string(&mut buf).is_err() {
+        return;
+    }
+    let Some(id) = extract_subagent_done(&buf) else {
+        return;
+    };
+    state::complete_subagent(&pane, &id);
+}
+
+/// Parse a PreToolUse/Task hook JSON into `(id, kind, desc)`. Returns `None`
+/// when the JSON is unparseable, `tool_name` is not `Task`, or the Task is
+/// backgrounded (hidden). A missing `tool_use_id` falls back to `""`;
+/// `subagent_type` falls back to `"subagent"`; `description` falls back to `""`.
+fn extract_subagent_spawn(json: &str) -> Option<(String, String, String)> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    if v.get("tool_name").and_then(Value::as_str) != Some("Task") {
+        return None;
+    }
+    let input = v.get("tool_input");
+    let backgrounded = input
+        .and_then(|i| i.get("run_in_background"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if backgrounded {
+        return None;
+    }
+    let id = v
+        .get("tool_use_id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let kind = input
+        .and_then(|i| i.get("subagent_type"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("subagent")
+        .to_string();
+    let desc = input
+        .and_then(|i| i.get("description"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Some((id, kind, desc))
+}
+
+/// Parse a PostToolUse/Task hook JSON into the `tool_use_id` to complete.
+/// Returns `None` when unparseable, `tool_name` is not `Task`, or the
+/// `tool_use_id` is missing/empty (nothing to correlate).
+fn extract_subagent_done(json: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    if v.get("tool_name").and_then(Value::as_str) != Some("Task") {
+        return None;
+    }
+    v.get("tool_use_id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
 }
 
 // --- focus hook registration (parity with cm_install_focus_hook) -------------
@@ -238,13 +321,17 @@ fn write_atomic(settings: &Path, value: &Value) -> std::io::Result<()> {
     })
 }
 
-/// The four Claude hook events and the command suffix we add to each.
-fn install_entries(exe: &str) -> [(&'static str, String); 4] {
+/// The Claude hook events, an optional tool-name matcher, and the command we add
+/// to each. The four state hooks carry no matcher; the two subagent hooks match
+/// the `Task` tool.
+fn install_entries(exe: &str) -> [(&'static str, Option<&'static str>, String); 6] {
     [
-        ("Stop", format!("{exe} notify done # {MARKER}")),
-        ("Notification", format!("{exe} notify attention # {MARKER}")),
-        ("PermissionRequest", format!("{exe} notify attention # {MARKER}")),
-        ("UserPromptSubmit", format!("{exe} hook working # {MARKER}")),
+        ("Stop", None, format!("{exe} notify done # {MARKER}")),
+        ("Notification", None, format!("{exe} notify attention # {MARKER}")),
+        ("PermissionRequest", None, format!("{exe} notify attention # {MARKER}")),
+        ("UserPromptSubmit", None, format!("{exe} hook working # {MARKER}")),
+        ("PreToolUse", Some("Task"), format!("{exe} hook subagent # {MARKER}")),
+        ("PostToolUse", Some("Task"), format!("{exe} hook subagent-done # {MARKER}")),
     ]
 }
 
@@ -255,7 +342,7 @@ pub fn transform_install(root: &mut Value, exe: &str, prune: bool) {
     let hooks = ensure_hooks_object(root);
 
     let entries = install_entries(exe);
-    let events: Vec<&str> = entries.iter().map(|(e, _)| *e).collect();
+    let events: Vec<&str> = entries.iter().map(|(e, _, _)| *e).collect();
 
     // Idempotency: drop any previously-installed entries of ours.
     for event in &events {
@@ -273,8 +360,8 @@ pub fn transform_install(root: &mut Value, exe: &str, prune: bool) {
     }
 
     // Add ours.
-    for (event, command) in &entries {
-        append_entry(hooks, event, command);
+    for (event, matcher, command) in &entries {
+        append_entry(hooks, event, *matcher, command);
     }
 
     drop_empty_groups(hooks);
@@ -331,9 +418,18 @@ where
 }
 
 /// Append a standard Claude hook group `{"hooks":[{"type":"command","command":..}]}`
-/// under `event`, creating the group array if needed.
-fn append_entry(hooks: &mut serde_json::Map<String, Value>, event: &str, command: &str) {
-    let entry = json!({ "hooks": [ { "type": "command", "command": command } ] });
+/// under `event`, creating the group array if needed. With `Some(matcher)`, the
+/// group carries a `"matcher"` field; with `None`, it has none.
+fn append_entry(
+    hooks: &mut serde_json::Map<String, Value>,
+    event: &str,
+    matcher: Option<&str>,
+    command: &str,
+) {
+    let entry = match matcher {
+        Some(m) => json!({ "matcher": m, "hooks": [ { "type": "command", "command": command } ] }),
+        None => json!({ "hooks": [ { "type": "command", "command": command } ] }),
+    };
     match hooks.get_mut(event).and_then(Value::as_array_mut) {
         Some(arr) => arr.push(entry),
         None => {
@@ -401,11 +497,31 @@ mod tests {
             .collect()
     }
 
+    /// The matcher on the (single) group under `event`, if any.
+    fn matcher_for(root: &Value, event: &str) -> Option<String> {
+        root.get("hooks")
+            .and_then(|h| h.get(event))
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(|g| g.get("matcher"))
+            .and_then(Value::as_str)
+            .map(|s| s.to_string())
+    }
+
+    const ALL_EVENTS: [&str; 6] = [
+        "Stop",
+        "Notification",
+        "PermissionRequest",
+        "UserPromptSubmit",
+        "PreToolUse",
+        "PostToolUse",
+    ];
+
     #[test]
-    fn install_adds_four_events() {
+    fn install_adds_six_events() {
         let mut v = json!({});
         transform_install(&mut v, EXE, false);
-        for event in ["Stop", "Notification", "PermissionRequest", "UserPromptSubmit"] {
+        for event in ALL_EVENTS {
             let cmds = commands_for(&v, event);
             assert_eq!(cmds.len(), 1, "{event} should have exactly one entry");
             assert!(cmds[0].contains(MARKER));
@@ -414,6 +530,15 @@ mod tests {
         assert!(commands_for(&v, "Notification")[0].contains("notify attention"));
         assert!(commands_for(&v, "PermissionRequest")[0].contains("notify attention"));
         assert!(commands_for(&v, "UserPromptSubmit")[0].contains("hook working"));
+        assert!(commands_for(&v, "PreToolUse")[0].contains("hook subagent"));
+        assert!(commands_for(&v, "PostToolUse")[0].contains("hook subagent-done"));
+
+        // The four state hooks carry no matcher; the two Task hooks do.
+        for event in ["Stop", "Notification", "PermissionRequest", "UserPromptSubmit"] {
+            assert_eq!(matcher_for(&v, event), None, "{event} has no matcher");
+        }
+        assert_eq!(matcher_for(&v, "PreToolUse").as_deref(), Some("Task"));
+        assert_eq!(matcher_for(&v, "PostToolUse").as_deref(), Some("Task"));
     }
 
     #[test]
@@ -421,7 +546,7 @@ mod tests {
         let mut v = json!({});
         transform_install(&mut v, EXE, false);
         transform_install(&mut v, EXE, false);
-        for event in ["Stop", "Notification", "PermissionRequest", "UserPromptSubmit"] {
+        for event in ALL_EVENTS {
             assert_eq!(
                 commands_for(&v, event).len(),
                 1,
@@ -497,6 +622,8 @@ mod tests {
         assert!(!hooks.contains_key("Notification"), "empty group dropped");
         assert!(!hooks.contains_key("PermissionRequest"), "empty group dropped");
         assert!(!hooks.contains_key("UserPromptSubmit"), "empty group dropped");
+        assert!(!hooks.contains_key("PreToolUse"), "empty group dropped");
+        assert!(!hooks.contains_key("PostToolUse"), "empty group dropped");
     }
 
     #[test]
@@ -504,5 +631,125 @@ mod tests {
         let mut v = json!({ "otherKey": 1 });
         transform_uninstall(&mut v);
         assert_eq!(v, json!({ "otherKey": 1 }));
+    }
+
+    // --- subagent spawn/done extraction --------------------------------------
+
+    #[test]
+    fn spawn_extracts_id_kind_desc() {
+        let json = r#"{
+            "tool_name": "Task",
+            "tool_use_id": "toolu_123",
+            "tool_input": {
+                "subagent_type": "code-reviewer",
+                "description": "review auth",
+                "prompt": "do it"
+            }
+        }"#;
+        assert_eq!(
+            extract_subagent_spawn(json),
+            Some((
+                "toolu_123".to_string(),
+                "code-reviewer".to_string(),
+                "review auth".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn spawn_background_task_is_noop() {
+        let json = r#"{
+            "tool_name": "Task",
+            "tool_use_id": "toolu_123",
+            "tool_input": {
+                "subagent_type": "code-reviewer",
+                "description": "review auth",
+                "run_in_background": true
+            }
+        }"#;
+        assert_eq!(extract_subagent_spawn(json), None);
+    }
+
+    #[test]
+    fn spawn_non_task_tool_is_noop() {
+        let json = r#"{ "tool_name": "Bash", "tool_use_id": "toolu_1", "tool_input": {} }"#;
+        assert_eq!(extract_subagent_spawn(json), None);
+    }
+
+    #[test]
+    fn spawn_missing_subagent_type_falls_back() {
+        let json = r#"{
+            "tool_name": "Task",
+            "tool_use_id": "toolu_1",
+            "tool_input": { "description": "whatever" }
+        }"#;
+        assert_eq!(
+            extract_subagent_spawn(json),
+            Some(("toolu_1".to_string(), "subagent".to_string(), "whatever".to_string()))
+        );
+    }
+
+    #[test]
+    fn spawn_empty_subagent_type_and_missing_desc_fall_back() {
+        let json = r#"{
+            "tool_name": "Task",
+            "tool_use_id": "toolu_1",
+            "tool_input": { "subagent_type": "" }
+        }"#;
+        assert_eq!(
+            extract_subagent_spawn(json),
+            Some(("toolu_1".to_string(), "subagent".to_string(), String::new()))
+        );
+    }
+
+    #[test]
+    fn spawn_missing_tool_use_id_falls_back_to_empty() {
+        let json = r#"{
+            "tool_name": "Task",
+            "tool_input": { "subagent_type": "tester", "description": "d" }
+        }"#;
+        assert_eq!(
+            extract_subagent_spawn(json),
+            Some((String::new(), "tester".to_string(), "d".to_string()))
+        );
+    }
+
+    #[test]
+    fn spawn_unparseable_is_noop() {
+        assert_eq!(extract_subagent_spawn("not json"), None);
+        assert_eq!(extract_subagent_spawn(""), None);
+    }
+
+    #[test]
+    fn done_extracts_tool_use_id() {
+        let json = r#"{ "tool_name": "Task", "tool_use_id": "toolu_123" }"#;
+        assert_eq!(extract_subagent_done(json), Some("toolu_123".to_string()));
+    }
+
+    #[test]
+    fn done_non_task_tool_is_noop() {
+        let json = r#"{ "tool_name": "Bash", "tool_use_id": "toolu_1" }"#;
+        assert_eq!(extract_subagent_done(json), None);
+    }
+
+    #[test]
+    fn done_missing_or_empty_id_is_noop() {
+        assert_eq!(extract_subagent_done(r#"{ "tool_name": "Task" }"#), None);
+        assert_eq!(
+            extract_subagent_done(r#"{ "tool_name": "Task", "tool_use_id": "" }"#),
+            None
+        );
+    }
+
+    #[test]
+    fn spawn_then_matching_done_leaves_nothing_running() {
+        let spawn = r#"{
+            "tool_name": "Task",
+            "tool_use_id": "toolu_x",
+            "tool_input": { "subagent_type": "tester", "description": "d" }
+        }"#;
+        let done = r#"{ "tool_name": "Task", "tool_use_id": "toolu_x" }"#;
+        let (id, _, _) = extract_subagent_spawn(spawn).unwrap();
+        assert_eq!(extract_subagent_done(done), Some(id));
     }
 }

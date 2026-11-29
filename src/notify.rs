@@ -290,6 +290,7 @@ mod tests {
             unseen,
             agent: "claude".to_string(),
             display_title: String::new(),
+            subagents: Vec::new(),
         }
     }
 

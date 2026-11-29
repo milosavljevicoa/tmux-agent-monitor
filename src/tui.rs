@@ -295,6 +295,9 @@ impl App {
                 prev_session = Some(row.session.as_str());
             }
             items.push(ListItem::new(self.row_line(row, i, cols, wide, show_agent)));
+            for (kind, desc) in &row.subagents {
+                items.push(ListItem::new(subagent_line(kind, desc, cols)));
+            }
         }
 
         f.render_widget(List::new(items), area);
@@ -368,6 +371,30 @@ impl App {
 
         Line::from(spans)
     }
+}
+
+/// One non-selectable bullet for a currently-running subagent, indented to sit
+/// under its parent agent row: `• <kind> — <desc>` with the bullet and kind in
+/// magenta and the ` — <desc>` dim. The whole visible text is clipped to the
+/// sidebar width so a narrow sidebar ellipsizes the description.
+fn subagent_line(kind: &str, desc: &str, cols: usize) -> Line<'static> {
+    const INDENT: usize = 4;
+
+    let head = format!("• {kind}");
+    let tail = format!(" — {desc}");
+    let avail = cols.saturating_sub(INDENT);
+
+    // Budget the width across head + tail together, so the ellipsis lands in
+    // whichever part overflows.
+    let head_w = head.chars().count().min(avail);
+    let head = trunc(&head, head_w);
+    let tail = trunc(&tail, avail.saturating_sub(head_w));
+
+    Line::from(vec![
+        Span::raw(" ".repeat(INDENT)),
+        Span::styled(head, Style::default().fg(Color::Magenta)),
+        Span::styled(tail, Style::default().add_modifier(Modifier::DIM)),
+    ])
 }
 
 /// Map spec 01's ANSI color escape (from `status_style`) to a ratatui `Style`,
@@ -485,6 +512,27 @@ mod tests {
         assert_eq!(trunc("hello", 5), "hello");
         assert_eq!(trunc("hello", 4), "hel…");
         assert_eq!(trunc("hello", 0), "");
+    }
+
+    fn line_text(line: &Line) -> String {
+        line.spans.iter().map(|s| s.content.as_ref()).collect()
+    }
+
+    #[test]
+    fn subagent_line_has_bullet_kind_and_desc() {
+        let line = subagent_line("code-reviewer", "review the auth module", 80);
+        let text = line_text(&line);
+        assert!(text.contains("• code-reviewer"));
+        assert!(text.contains(" — review the auth module"));
+    }
+
+    #[test]
+    fn subagent_line_clips_long_desc_in_narrow_sidebar() {
+        let line = subagent_line("code-reviewer", "review the whole authentication module", 24);
+        let text = line_text(&line);
+        assert!(text.contains('…'));
+        // Visible width stays within the sidebar.
+        assert!(text.chars().count() <= 24);
     }
 
     #[test]
