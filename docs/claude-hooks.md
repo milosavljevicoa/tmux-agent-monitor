@@ -1,9 +1,6 @@
 # Claude Code hooks
 
-The dashboard reads **working** / **idle** straight from the pane title, so it works with no hooks at all. Hooks add two things:
-
-1. **needs attention** and **done** states (authoritative, not guessable from the title).
-2. Desktop notifications (currently minimal — see below).
+The dashboard reads **working** / **idle** straight from the pane title, so it works with no hooks at all. Hooks add **needs attention** and **done** states (authoritative, not guessable from the title). The always-on sidebar then turns those states into desktop notifications — see below.
 
 ## What gets installed
 
@@ -11,20 +8,23 @@ The dashboard reads **working** / **idle** straight from the pane title, so it w
 
 | Event | Command | Effect |
 | --- | --- | --- |
-| `Notification` | `agent-monitor notify attention` | mark pane as needing attention + notify |
+| `Notification` | `agent-monitor notify attention` | mark pane as needing attention |
 | `PermissionRequest` | `agent-monitor notify attention` | same, for tool-permission prompts |
-| `Stop` | `agent-monitor notify done` | mark pane done + notify |
+| `Stop` | `agent-monitor notify done` | mark pane done |
 | `UserPromptSubmit` | `agent-monitor hook working` | mark pane working, clear flags |
 
 Each command writes a tiny per-pane JSON state file under `${XDG_STATE_HOME:-~/.local/state}/tmux-agent-monitor/`, keyed by `$TMUX_PANE`. Separately, the `agent-monitor` sidebar registers a tmux `pane-focus-in` hook at startup that clears the "unseen" badge when you focus a pane — independent of these Claude Code hooks.
 
 The commands record the binary's **absolute path** (resolved via `current_exe()`, normally `~/.cargo/bin/agent-monitor`). If you move the binary, re-run `install-hooks`.
 
-## Notifications are minimal (Level 1)
+## Notifications
 
-On **needs attention** / **done** you get **one** desktop notification, **suppressed when you're already focused on that pane** (focus-suppression is kept). There is **no** debounce and **no** click-to-jump. This is a temporary downgrade from the old bash behavior and will be redesigned later.
+The `notify attention` / `notify done` hook now **only** reclassifies and stamps the pane's state — it no longer fires a desktop notification. Desktop dispatch lives in the always-on sidebar, so **alerts fire only while the sidebar is running.**
 
-The only notification switch is the master `@agent_monitor_notify` (`on` / `off`). The old `@agent_monitor_notify_done` option has been **removed**.
+* **Needs attention** fires immediately — one alert per pane, **suppressed when you're already focused on that pane.**
+* **Done** is coalesced into a single summary per window, so many agents finishing at once collapse into one alert instead of a burst.
+
+The only notification switch is the master `@agent_monitor_notify` (`on` / `off`, default `on`), which gates everything. Window length is tunable via `@agent_monitor_notify_window` (seconds, default `15`). The old `@agent_monitor_notify_done` option has been **removed**.
 
 ## Safety
 

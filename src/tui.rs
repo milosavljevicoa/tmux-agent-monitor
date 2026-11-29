@@ -18,7 +18,9 @@ use ratatui::prelude::*;
 use ratatui::widgets::{List, ListItem};
 
 use crate::collect::{self, Row};
+use crate::config;
 use crate::hooks;
+use crate::notify::Notifier;
 use crate::state;
 use crate::status::{self, IconMode};
 use crate::tmux;
@@ -30,11 +32,12 @@ pub fn run() -> io::Result<()> {
 
     let refresh = parse_refresh(&tmux::show_option("@agent_monitor_refresh", "1.5"));
     let icons = parse_icons(&tmux::show_option("@agent_monitor_icons", "unicode"));
+    let window = parse_window(&tmux::show_option("@agent_monitor_notify_window", "15"));
 
     // RAII guard restores the terminal on every exit path — normal return, `?`
     // error, or panic — so a failed jump or draw never leaves the user stuck.
     let mut guard = TerminalGuard::new()?;
-    let app_result = App::new(refresh, icons).run(guard.terminal());
+    let app_result = App::new(refresh, icons, window).run(guard.terminal());
     // Explicit restore before returning any error, so the message is visible.
     drop(guard);
     app_result
@@ -48,6 +51,16 @@ fn parse_refresh(s: &str) -> Duration {
         .filter(|v| v.is_finite() && *v > 0.0)
         .map(Duration::from_secs_f64)
         .unwrap_or_else(|| Duration::from_secs_f64(1.5))
+}
+
+/// Parse the done-coalesce window (seconds, fractional ok). Falls back to the default.
+fn parse_window(s: &str) -> Duration {
+    s.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(Duration::from_secs_f64)
+        .unwrap_or_else(|| Duration::from_secs_f64(config::NOTIFY_WINDOW_DEFAULT_SECS))
 }
 
 /// `@agent_monitor_icons`: anything other than "ascii" → Unicode.
@@ -97,20 +110,23 @@ struct App {
     sel: usize,
     refresh: Duration,
     icons: IconMode,
+    notifier: Notifier,
 }
 
 impl App {
-    fn new(refresh: Duration, icons: IconMode) -> Self {
+    fn new(refresh: Duration, icons: IconMode, window: Duration) -> Self {
         App {
             rows: Vec::new(),
             sel: 0,
             refresh,
             icons,
+            notifier: Notifier::new(window),
         }
     }
 
     fn run(&mut self, terminal: &mut Term) -> io::Result<()> {
         self.refresh_data();
+        self.notifier.seed(&self.rows);
         let mut last_tick = Instant::now();
 
         loop {
@@ -133,17 +149,24 @@ impl App {
                         KeyCode::Char('j') | KeyCode::Down => self.move_down(),
                         KeyCode::Char('k') | KeyCode::Up => self.move_up(),
                         KeyCode::Enter => self.jump_selected(),
-                        KeyCode::Char('r') | KeyCode::Char('R') => self.refresh_data(),
+                        KeyCode::Char('r') | KeyCode::Char('R') => self.refresh_and_notify(),
                         _ => {}
                     }
                 }
             }
 
             if last_tick.elapsed() >= self.refresh {
-                self.refresh_data();
+                self.refresh_and_notify();
                 last_tick = Instant::now();
             }
         }
+    }
+
+    /// Refresh the pane list and drive the notifier off the result. Used by the
+    /// tick and the `r` key; startup seeds instead, so it never fires alerts.
+    fn refresh_and_notify(&mut self) {
+        self.refresh_data();
+        self.notifier.on_tick(&self.rows, Instant::now());
     }
 
     /// Rebuild the cached pane list (tick and manual `r` only). GCs orphan state
@@ -434,6 +457,18 @@ mod tests {
         assert_eq!(parse_refresh(""), Duration::from_secs_f64(1.5));
         assert_eq!(parse_refresh("0"), Duration::from_secs_f64(1.5));
         assert_eq!(parse_refresh("-3"), Duration::from_secs_f64(1.5));
+    }
+
+    #[test]
+    fn parse_window_fractional_and_fallback() {
+        let default = Duration::from_secs_f64(config::NOTIFY_WINDOW_DEFAULT_SECS);
+        assert_eq!(parse_window("2.5"), Duration::from_secs_f64(2.5));
+        assert_eq!(parse_window("15"), Duration::from_secs(15));
+        // bad / non-positive / empty → default window
+        assert_eq!(parse_window("abc"), default);
+        assert_eq!(parse_window(""), default);
+        assert_eq!(parse_window("0"), default);
+        assert_eq!(parse_window("-3"), default);
     }
 
     #[test]

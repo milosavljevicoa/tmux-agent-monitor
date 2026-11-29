@@ -2,10 +2,10 @@
 //! and the tmux pane-focus-in hook, plus the `settings.json` installers.
 //!
 //! Parity with the bash scripts `scripts/state.sh`, `scripts/notify.sh`,
-//! `cm_install_focus_hook`/`cm_is_focused` in `scripts/lib.sh`, and
-//! `hooks/install.sh` / `hooks/uninstall.sh` — with the Level-1 simplifications
-//! from spec 03: notifications drop debounce and click-to-jump, and
-//! `@agent_monitor_notify_done` is gone. Focus-suppression is kept.
+//! `cm_install_focus_hook` in `scripts/lib.sh`, and
+//! `hooks/install.sh` / `hooks/uninstall.sh`. Desktop dispatch no longer lives
+//! here — the `notify` hook only reclassifies and stamps pane state; the
+//! always-on sidebar owns all notification dispatch.
 //!
 //! ## Public surface (spec 04 wires these to subcommands)
 //! - `run_working()`            — `hook working`  (UserPromptSubmit)
@@ -77,49 +77,18 @@ pub fn reclassify<'a>(event: &'a str, message: &str) -> &'a str {
 
 /// `notify <attention|done>` — reads `$TMUX_PANE` (nothing to do if empty),
 /// reads the Claude hook JSON from stdin (best-effort) for `.message`, applies
-/// the reclassify rule, stamps authoritative state, then fires a minimal,
-/// focus-aware desktop notification gated on `@agent_monitor_notify`.
+/// the reclassify rule, and stamps authoritative pane state. It does not fire a
+/// desktop notification; the sidebar is the notifier.
 pub fn notify(event: &str) {
     let Some(pane) = tmux_pane() else { return };
     let message = read_stdin_message();
     let event = reclassify(event, &message);
 
-    // 1) stamp authoritative state
     match event {
-        "attention" => state::set_attention(&pane),
+        "attention" => state::set_attention(&pane, (!message.is_empty()).then_some(message.as_str())),
         "done" => state::set_done(&pane),
         _ => return,
     }
-
-    // 2) master-switch gate
-    if tmux::show_option("@agent_monitor_notify", "on") != "on" {
-        return;
-    }
-
-    // 3) focus-suppression: don't notify a pane you're already looking at.
-    if is_focused(&pane) {
-        return;
-    }
-
-    // 4) compose + dispatch (one-shot, minimal)
-    let loc = tmux::display_message(&pane, "#{session_name}:#{window_name}").unwrap_or_default();
-    let agent = tmux::display_message(&pane, "#{pane_current_command}").unwrap_or_default();
-    let label = if agent.is_empty() { "Agent" } else { &agent };
-
-    let (title, body) = match event {
-        "attention" => {
-            let mut body = loc.clone();
-            if !message.is_empty() {
-                body.push_str(" — ");
-                body.push_str(&message);
-            }
-            (format!("⚠ {label} needs you"), body)
-        }
-        "done" => (format!("✓ {label} done"), loc.clone()),
-        _ => return,
-    };
-
-    dispatch(&title, &body);
 }
 
 /// Read the Claude hook JSON from stdin (best-effort) and extract `.message`.
@@ -136,80 +105,6 @@ fn read_stdin_message() -> String {
         .and_then(|m| m.as_str())
         .unwrap_or_default()
         .to_string()
-}
-
-/// Parity with `cm_is_focused`: the pane is the active pane of the active window
-/// of an attached session when the flags match `11[1-9]*`. A failed/empty
-/// display-message is treated as not-focused (non-fatal).
-fn is_focused(pane: &str) -> bool {
-    let flags = match tmux::display_message(pane, "#{pane_active}#{window_active}#{session_attached}")
-    {
-        Some(f) => f,
-        None => return false,
-    };
-    focus_flags_match(&flags)
-}
-
-/// Match the bash `11[1-9]*` glob: active pane, active window, and at least one
-/// attached session.
-fn focus_flags_match(flags: &str) -> bool {
-    let bytes = flags.as_bytes();
-    bytes.len() >= 3 && bytes[0] == b'1' && bytes[1] == b'1' && matches!(bytes[2], b'1'..=b'9')
-}
-
-/// Fire exactly one desktop notification via the first available backend.
-/// Minimal (Level-1): plain title + message, no click-to-jump.
-fn dispatch(title: &str, body: &str) {
-    if have("terminal-notifier") {
-        let _ = Command::new("terminal-notifier")
-            .args(["-title", title, "-message", body, "-sound", "Glass"])
-            .status();
-    } else if have("osascript") {
-        let script = format!(
-            "display notification \"{}\" with title \"{}\"",
-            escape_dq(body),
-            escape_dq(title),
-        );
-        let _ = Command::new("osascript").args(["-e", &script]).status();
-    } else if have("notify-send") {
-        let _ = Command::new("notify-send").args([title, body]).status();
-    } else {
-        // Fallback: a tmux status-line message.
-        if let Some(mut cmd) = tmux::tmux() {
-            let _ = cmd
-                .args(["display-message", &format!("{title}: {body}")])
-                .status();
-        }
-    }
-}
-
-/// Backslash-escape embedded double quotes for AppleScript string literals.
-fn escape_dq(s: &str) -> String {
-    s.replace('"', "\\\"")
-}
-
-/// `command -v <name>` equivalent: probe PATH for an executable.
-fn have(cmd: &str) -> bool {
-    let Ok(path) = std::env::var("PATH") else {
-        return false;
-    };
-    std::env::split_paths(&path).any(|dir| {
-        let p = dir.join(cmd);
-        p.is_file() && is_executable(&p)
-    })
-}
-
-#[cfg(unix)]
-fn is_executable(p: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    fs::metadata(p)
-        .map(|m| m.permissions().mode() & 0o111 != 0)
-        .unwrap_or(false)
-}
-
-#[cfg(not(unix))]
-fn is_executable(_p: &Path) -> bool {
-    true
 }
 
 // --- focus hook registration (parity with cm_install_focus_hook) -------------
@@ -487,17 +382,6 @@ mod tests {
         // The phrase on a non-attention event is left alone.
         assert_eq!(reclassify("done", "waiting for your input"), "done");
         assert_eq!(reclassify("done", "anything"), "done");
-    }
-
-    #[test]
-    fn focus_flags_match_parity() {
-        assert!(focus_flags_match("111"));
-        assert!(focus_flags_match("119xyz"));
-        assert!(!focus_flags_match("110"));
-        assert!(!focus_flags_match("101"));
-        assert!(!focus_flags_match("011"));
-        assert!(!focus_flags_match("11"));
-        assert!(!focus_flags_match(""));
     }
 
     // --- settings.json install transform -------------------------------------

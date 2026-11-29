@@ -6,13 +6,14 @@
 //!   agent-monitor collect                 print one TSV row per agent pane
 //!   agent-monitor hook working            UserPromptSubmit hook (reads $TMUX_PANE)
 //!   agent-monitor hook seen <pane_id>     tmux pane-focus-in hook
-//!   agent-monitor notify attention|done   Claude notification hooks
+//!   agent-monitor notify attention|done   stamp pane state on a Claude notification
 //!   agent-monitor install-hooks [--prune-noisy]
 //!   agent-monitor uninstall-hooks [--restore <backup>]
 
 mod collect;
 mod config;
 mod hooks;
+mod notify;
 mod state;
 mod status;
 mod tmux;
