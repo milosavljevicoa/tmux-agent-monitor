@@ -47,9 +47,24 @@ ghostty -e agent-monitor
   session file with `launch agent-monitor`.
 * **WezTerm** — `wezterm cli split-pane --right -- agent-monitor`.
 
+## Desktop notifications
+
+The always-on sidebar is the desktop notifier. Because dispatch happens here,
+**alerts fire only while the sidebar is running.**
+
+* **Needs attention** fires immediately — one alert per pane as it enters the
+  state, **suppressed when you're already focused on that pane.**
+* **Done** is coalesced into a single summary per window, so many agents
+  finishing at once collapse into one alert (`✓ N agents done` plus the
+  locations that fit) instead of a burst.
+
 ## Tuning
 
 * `@agent_monitor_refresh` — refresh seconds (default `1.5`).
+* `@agent_monitor_notify` — master switch for notifications, `on` / `off`
+  (default `on`). Gates everything above.
+* `@agent_monitor_notify_window` — done-coalesce window in seconds, fractional
+  allowed (default `15`).
 * `@agent_monitor_icons` — `unicode` (default) or `ascii`.
 * The TUI switches to a compact one-icon-per-row layout below ~52 columns, so a
   narrow sidebar looks right automatically.

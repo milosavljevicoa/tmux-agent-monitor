@@ -27,6 +27,10 @@ pub struct PaneState {
     /// Kept for forward-compat; not read or written by any current code path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_notify_ts: Option<i64>,
+    /// The attention/permission text from the last attention stamp. Persisted so
+    /// the sidebar notifier can show it; cleared when a turn starts or finishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// Unix seconds. Mirrors `cm_now`.
@@ -106,6 +110,7 @@ pub fn set_working(pane_id: &str) {
     st.state = Some("working".to_string());
     st.unseen = 0;
     st.ts = Some(now());
+    st.message = None;
     save(pane_id, &st);
 }
 
@@ -116,12 +121,13 @@ pub fn set_seen(pane_id: &str) {
     save(pane_id, &st);
 }
 
-/// state=attention, unseen=1, ts=now.
-pub fn set_attention(pane_id: &str) {
+/// state=attention, unseen=1, ts=now, plus the optional permission message.
+pub fn set_attention(pane_id: &str, message: Option<&str>) {
     let mut st = load(pane_id);
     st.state = Some("attention".to_string());
     st.unseen = 1;
     st.ts = Some(now());
+    st.message = message.map(str::to_string);
     save(pane_id, &st);
 }
 
@@ -131,6 +137,7 @@ pub fn set_done(pane_id: &str) {
     st.state = Some("idle".to_string());
     st.unseen = 1;
     st.ts = Some(now());
+    st.message = None;
     save(pane_id, &st);
 }
 
@@ -197,10 +204,18 @@ mod tests {
             ts: Some(1234567890),
             last_notify_state: None,
             last_notify_ts: None,
+            message: Some("needs permission".to_string()),
         };
         let json = serde_json::to_vec(&st).unwrap();
         let back: PaneState = serde_json::from_slice(&json).unwrap();
         assert_eq!(st, back);
+    }
+
+    #[test]
+    fn message_none_omitted_from_json() {
+        let st = PaneState::default();
+        let json = String::from_utf8(serde_json::to_vec(&st).unwrap()).unwrap();
+        assert!(!json.contains("message"));
     }
 
     #[test]
@@ -221,6 +236,7 @@ mod tests {
             ts: Some(42),
             last_notify_state: None,
             last_notify_ts: None,
+            message: None,
         };
         save("%7", &st);
         // '%' is stripped in the file name.
@@ -268,7 +284,7 @@ mod tests {
         assert_eq!(w.unseen, 0);
         assert!(w.ts.is_some());
 
-        set_attention("%3");
+        set_attention("%3", None);
         let a = load("%3");
         assert_eq!(a.state.as_deref(), Some("attention"));
         assert_eq!(a.unseen, 1);
@@ -280,5 +296,25 @@ mod tests {
         let d = load("%3");
         assert_eq!(d.state.as_deref(), Some("idle"));
         assert_eq!(d.unseen, 1);
+    }
+
+    #[test]
+    fn attention_message_persists_and_clears() {
+        let (_guard, _dir) = with_temp_dir();
+        set_attention("%5", Some("needs permission"));
+        assert_eq!(load("%5").message.as_deref(), Some("needs permission"));
+
+        // set_seen must not touch the message.
+        set_seen("%5");
+        assert_eq!(load("%5").message.as_deref(), Some("needs permission"));
+
+        // A new turn clears it.
+        set_working("%5");
+        assert_eq!(load("%5").message, None);
+
+        // A finished turn also clears it.
+        set_attention("%5", Some("needs permission"));
+        set_done("%5");
+        assert_eq!(load("%5").message, None);
     }
 }

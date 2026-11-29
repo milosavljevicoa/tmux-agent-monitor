@@ -21,6 +21,11 @@ pub const ATTENTION_TTL_DEFAULT: i64 = 21600;
 pub const AGENTS_DEFAULT: &str =
     "claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush";
 
+/// Default coalescing window for "done" desktop notifications, in seconds. The
+/// default for the tmux option `@agent_monitor_notify_window`, read via
+/// `tmux::show_option` and parsed like `@agent_monitor_refresh`.
+pub const NOTIFY_WINDOW_DEFAULT_SECS: f64 = 15.0;
+
 /// Attention TTL in seconds, honoring the `CM_ATTENTION_TTL` override.
 pub fn attention_ttl() -> i64 {
     std::env::var(ENV_ATTENTION_TTL)

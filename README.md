@@ -71,7 +71,7 @@ See [docs/sidebar.md](docs/sidebar.md) for Ghostty/iTerm/kitty split keybinds an
 
 ## Notifications (opt-in)
 
-Status detection needs nothing, but desktop notifications for **needs attention** and **done** require Claude Code hooks. This is a separate, explicit step because it edits `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`:
+Status detection needs nothing, but desktop notifications for **needs attention** and **done** require Claude Code hooks. The hooks only stamp authoritative pane state; the **always-on sidebar does the dispatch**, so **alerts fire only while the sidebar is running.** Installing the hooks is a separate, explicit step because it edits `${CLAUDE_CONFIG_DIR:-~/.claude}/settings.json`:
 
 ```bash
 agent-monitor install-hooks
@@ -89,11 +89,12 @@ agent-monitor uninstall-hooks --restore <backup>  # or restore a full backup
 
 See [docs/claude-hooks.md](docs/claude-hooks.md).
 
-> **Notifications are currently minimal (Level 1).** You get **one** desktop
-> notification on attention/done, **suppressed when you're already focused on
-> that pane** (focus-suppression is kept). There is **no** debounce and **no**
-> click-to-jump right now. This is a temporary downgrade from the old bash
-> behavior and will be redesigned later.
+> **Dispatch happens from the sidebar, so alerts fire only while it's running.**
+> **Needs attention** fires immediately — one alert per pane, **suppressed when
+> you're already focused on that pane.** **Done** is coalesced into a single
+> summary per window, so many agents finishing at once collapse into one
+> `✓ N agents done` alert instead of a burst. Tune the window with
+> `@agent_monitor_notify_window` (default `15` seconds).
 
 ## Options
 
@@ -104,6 +105,7 @@ These are read as tmux options, so set them in your `~/.tmux.conf` (they're opti
 | `@agent_monitor_commands` | `claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush` | Space-separated `pane_current_command` names to treat as agents |
 | `@agent_monitor_refresh` | `1.5` | Side-pane refresh interval (seconds) |
 | `@agent_monitor_notify` | `on` | Master switch for notifications (`on` / `off`) |
+| `@agent_monitor_notify_window` | `15` | Done-coalesce window in seconds (fractional allowed) |
 | `@agent_monitor_icons` | `unicode` | `unicode` or `ascii` status icons |
 
 ```tmux
