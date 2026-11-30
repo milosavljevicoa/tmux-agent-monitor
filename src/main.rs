@@ -16,6 +16,7 @@ mod collect;
 mod config;
 mod hooks;
 mod notify;
+mod procs;
 mod state;
 mod status;
 mod tmux;

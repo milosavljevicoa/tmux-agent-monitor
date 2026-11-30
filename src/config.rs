@@ -16,7 +16,8 @@ pub const ENV_CLAUDE_CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 /// Default seconds an attention flag stays fresh (6h).
 pub const ATTENTION_TTL_DEFAULT: i64 = 21600;
 
-/// Default coding-agent CLI command names matched against `pane_current_command`.
+/// Default coding-agent CLI command names, matched against the pane's
+/// foreground process name (falling back to `pane_current_command`).
 pub const AGENTS_DEFAULT: &str =
     "claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush";
 

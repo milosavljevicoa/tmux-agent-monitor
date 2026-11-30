@@ -6,6 +6,7 @@
 //! Sorted by session name, then window index (numeric).
 
 use crate::config;
+use crate::procs;
 use crate::state;
 use crate::status::{self, TitleStatus};
 use crate::tmux;
@@ -84,23 +85,33 @@ fn agent_list() -> String {
 pub fn collect() -> Vec<Row> {
     let agents = agent_list();
     let lines = tmux::list_panes(tmux::COLLECT_FORMAT).unwrap_or_default();
+    // Parse defensively: tolerate short lines and extra tabs in the title field.
+    let panes: Vec<Vec<&str>> = lines.iter().map(|l| l.splitn(7, '\t').collect()).collect();
+
+    let ttys: Vec<&str> = panes
+        .iter()
+        .map(|p| procs::tty_key(field(p, 5)))
+        .filter(|t| !t.is_empty())
+        .collect();
+    let foreground = procs::foreground_commands(&ttys);
 
     let mut rows: Vec<Row> = Vec::new();
-    for line in &lines {
-        // COLLECT_FORMAT: cmd \t pane_id \t session \t win_index \t win_name \t title.
-        // Parse defensively: split on tab, tolerate short lines and extra tabs
-        // in the title field.
-        let mut fields = line.splitn(6, '\t');
-        let cmd = fields.next().unwrap_or("");
-        let pid = fields.next().unwrap_or("");
-        let sess = fields.next().unwrap_or("");
-        let win = fields.next().unwrap_or("");
-        let wname = fields.next().unwrap_or("");
-        let title = fields.next().unwrap_or("");
+    for pane in &panes {
+        let cmd = field(pane, 0);
+        let pid = field(pane, 1);
+        let sess = field(pane, 2);
+        let win = field(pane, 3);
+        let wname = field(pane, 4);
+        let tty = field(pane, 5);
+        let title = field(pane, 6);
 
-        if !is_agent(&agents, cmd) {
+        let process_name = foreground.get(procs::tty_key(tty)).map(String::as_str);
+        let Some(agent) = [process_name.unwrap_or(""), cmd]
+            .into_iter()
+            .find(|name| is_agent(&agents, name))
+        else {
             continue;
-        }
+        };
 
         let st = state::load(pid);
         let ts_fresh = st.ts.map(state::fresh).unwrap_or(false);
@@ -113,7 +124,7 @@ pub fn collect() -> Vec<Row> {
             win_name: wname.to_string(),
             status,
             unseen: st.unseen,
-            agent: cmd.to_string(),
+            agent: agent.to_string(),
             display_title: status::title_text(title).to_string(),
             subagents: state::load_subagents(pid),
         });
@@ -126,6 +137,10 @@ pub fn collect() -> Vec<Row> {
             .then_with(|| win_sort_key(&a.win_index).cmp(&win_sort_key(&b.win_index)))
     });
     rows
+}
+
+fn field<'a>(pane: &[&'a str], index: usize) -> &'a str {
+    pane.get(index).copied().unwrap_or("")
 }
 
 /// Parse a window index for numeric sorting; non-numeric indexes sort last.

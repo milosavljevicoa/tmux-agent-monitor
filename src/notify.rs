@@ -79,7 +79,7 @@ impl Notifier {
             }
             let loc = tmux::display_message(pane_id, "#{session_name}:#{window_name}")
                 .unwrap_or_default();
-            let agent = agent_label(pane_id);
+            let agent = agent_label(rows, pane_id);
             let message = state::load(pane_id).message.unwrap_or_default();
             dispatch(&format!("⚠ {agent} needs you"), &attention_body(&loc, &message));
         }
@@ -90,7 +90,7 @@ impl Notifier {
             }
             let loc = tmux::display_message(pane_id, "#{session_name}:#{window_name}")
                 .unwrap_or_default();
-            let agent = agent_label(pane_id);
+            let agent = agent_label(rows, pane_id);
             self.pending.push(DoneEvent {
                 pane_id: pane_id.clone(),
                 agent,
@@ -112,14 +112,12 @@ impl Notifier {
     }
 }
 
-/// A pane's agent command for display, falling back to `"Agent"` when empty.
-fn agent_label(pane_id: &str) -> String {
-    let agent = tmux::display_message(pane_id, "#{pane_current_command}").unwrap_or_default();
-    if agent.is_empty() {
-        "Agent".to_string()
-    } else {
-        agent
-    }
+/// A pane's agent name as resolved by collect, falling back to `"Agent"`.
+fn agent_label(rows: &[Row], pane_id: &str) -> String {
+    rows.iter()
+        .find(|r| r.pane_id == pane_id && !r.agent.is_empty())
+        .map(|r| r.agent.clone())
+        .unwrap_or_else(|| "Agent".to_string())
 }
 
 /// Update `snapshot` for every current row, report panes newly entering
