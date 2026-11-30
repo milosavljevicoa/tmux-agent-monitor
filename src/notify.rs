@@ -68,8 +68,13 @@ impl Notifier {
             return;
         }
 
+        // Focus suppression only applies when the sidebar itself is inside a
+        // tmux session ($TMUX is set). Outside tmux the user is in a separate
+        // terminal and cannot see the agent pane directly, so we always notify.
+        let suppress_focused = sidebar_in_tmux();
+
         for pane_id in &t.attention {
-            if is_focused(pane_id) {
+            if suppress_focused && is_focused(pane_id) {
                 continue;
             }
             let loc = tmux::display_message(pane_id, "#{session_name}:#{window_name}")
@@ -80,7 +85,7 @@ impl Notifier {
         }
 
         for pane_id in &t.done {
-            if is_focused(pane_id) {
+            if suppress_focused && is_focused(pane_id) {
                 continue;
             }
             let loc = tmux::display_message(pane_id, "#{session_name}:#{window_name}")
@@ -200,6 +205,12 @@ fn fit_locations(locs: &[&str], width: usize) -> String {
         body.push_str(&format!(" +{omitted} more"));
     }
     body
+}
+
+/// True when the sidebar process itself lives inside a tmux session (`$TMUX` is
+/// set and non-empty). Used to decide whether focus suppression applies.
+fn sidebar_in_tmux() -> bool {
+    std::env::var("TMUX").map(|v| !v.is_empty()).unwrap_or(false)
 }
 
 /// The pane is focused when it is the active pane of the active window of an
