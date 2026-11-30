@@ -8,9 +8,10 @@ use std::path::Path;
 use std::process::Command;
 
 /// The canonical per-pane collect format. Fields, tab-separated:
-/// command, pane id, session, window index, window name, pane title.
+/// command, pane id, session, window index, window name, pane tty, pane title.
+/// The title stays last because it may itself contain tabs.
 pub const COLLECT_FORMAT: &str =
-    "#{pane_current_command}\t#{pane_id}\t#{session_name}\t#{window_index}\t#{window_name}\t#{pane_title}";
+    "#{pane_current_command}\t#{pane_id}\t#{session_name}\t#{window_index}\t#{window_name}\t#{pane_tty}\t#{pane_title}";
 
 /// Resolve the tmux binary: `tmux` on PATH → `/opt/homebrew/bin/tmux` →
 /// `/usr/local/bin/tmux`. Returns `None` if none resolve.

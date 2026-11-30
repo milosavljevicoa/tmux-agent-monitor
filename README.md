@@ -24,7 +24,7 @@ If you run several coding agents in parallel across tmux sessions, there's no si
 
 ## How it detects status (no setup required)
 
-* **Which windows run an agent** — panes whose `pane_current_command` is in the configured agent list (`claude`, `codex`, `copilot`, `gemini`, `aider`, … — see `@agent_monitor_commands`). Nothing else to configure.
+* **Which windows run an agent** — panes whose foreground process (argv[0] of the tty's job leader, via `ps`; tmux's `pane_current_command` as a fallback) is in the configured agent list (`claude`, `codex`, `copilot`, `gemini`, `aider`, … — see `@agent_monitor_commands`). Nothing else to configure.
 * **working vs idle** — read live from the pane title glyph the agent sets (Claude Code uses a braille spinner = working, `✳` = idle). Agents that don't expose a state in their title simply show as **running**.
 * **needs attention / done** — optional agent hooks (see below; currently a Claude Code adapter) stamp authoritative state and drive notifications. Everything else works without hooks.
 
@@ -102,7 +102,7 @@ These are read as tmux options, so set them in your `~/.tmux.conf` (they're opti
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `@agent_monitor_commands` | `claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush` | Space-separated `pane_current_command` names to treat as agents |
+| `@agent_monitor_commands` | `claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush` | Space-separated process names to treat as agents |
 | `@agent_monitor_refresh` | `1.5` | Side-pane refresh interval (seconds) |
 | `@agent_monitor_notify` | `on` | Master switch for notifications (`on` / `off`) |
 | `@agent_monitor_notify_window` | `15` | Done-coalesce window in seconds (fractional allowed) |
