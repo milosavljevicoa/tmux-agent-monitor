@@ -1,7 +1,6 @@
 //! Per-pane state, stored as one JSON file per pane. No daemon, lock-free: each
-//! hook writes only its own pane's file. Parity with the `cm_state_*` helpers in
-//! `scripts/lib.sh` and the key stamps in `scripts/state.sh`, with the on-disk
-//! format switched from `key=value` lines to JSON.
+//! hook writes only its own pane's file. Writes are atomic (temp file + rename),
+//! so a reader never sees a half-written file.
 
 use std::fs;
 use std::io::Write;
@@ -12,8 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config;
 
-/// Per-pane state. Fields map to the old `key=value` keys: `state`, `unseen`,
-/// `ts`, `last_notify_state`, `last_notify_ts`.
+/// Per-pane state, serialized as JSON.
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PaneState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,7 +32,7 @@ pub struct PaneState {
     pub message: Option<String>,
 }
 
-/// Unix seconds. Mirrors `cm_now`.
+/// Unix seconds.
 pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -42,7 +40,7 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
-/// Whether an attention timestamp is still within the TTL. Mirrors `cm_fresh`.
+/// Whether an attention timestamp is still within the TTL.
 /// A missing ts is handled by the caller as not-fresh.
 pub fn fresh(ts: i64) -> bool {
     now() - ts < config::attention_ttl()
@@ -67,12 +65,12 @@ pub fn state_dir() -> PathBuf {
     dir
 }
 
-/// Strip a leading `%` from a pane id (bash `${1#%}`).
+/// Strip a leading `%` from a pane id.
 fn pane_num(pane_id: &str) -> &str {
     pane_id.strip_prefix('%').unwrap_or(pane_id)
 }
 
-/// Path to a pane's state file: `<dir>/pane-<id>.json`. Mirrors `cm_state_file`.
+/// Path to a pane's state file: `<dir>/pane-<id>.json`.
 pub fn state_file(pane_id: &str) -> PathBuf {
     state_dir().join(format!("pane-{}.json", pane_num(pane_id)))
 }
@@ -87,7 +85,7 @@ pub fn load(pane_id: &str) -> PaneState {
 }
 
 /// Save a pane's state atomically: write a temp file in the same dir, then
-/// rename over the target. Mirrors the temp-then-mv pattern in `cm_state_set`.
+/// rename over the target.
 pub fn save(pane_id: &str, st: &PaneState) {
     let path = state_file(pane_id);
     let tmp = path.with_extension(format!("json.{}", std::process::id()));
@@ -103,7 +101,7 @@ pub fn save(pane_id: &str, st: &PaneState) {
     }
 }
 
-// --- setter helpers (load-modify-save), mirroring the hook stamps ------------
+// --- setter helpers (load-modify-save), one per hook stamp -------------------
 
 /// From the UserPromptSubmit hook: state=working, unseen=0, ts=now.
 pub fn set_working(pane_id: &str) {
@@ -221,8 +219,7 @@ pub fn clear_subagents(pane_id: &str) {
 }
 
 /// Delete every `pane-*.json` and `pane-*.subagents` whose id is not in
-/// `live_ids`. Mirrors `cm_state_gc`. `live_ids` may contain ids with or without
-/// a leading `%`.
+/// `live_ids`. `live_ids` may contain ids with or without a leading `%`.
 pub fn gc(live_ids: &[String]) {
     let live: Vec<&str> = live_ids.iter().map(|s| pane_num(s)).collect();
     let dir = state_dir();

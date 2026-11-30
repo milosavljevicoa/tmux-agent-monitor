@@ -1,20 +1,19 @@
 //! Thin wrapper around the `tmux` CLI. We shell out via `std::process::Command`
 //! (the `-F` format string is the stable interface) rather than use a crate.
 //!
-//! Parity with `cm_tmux` resolution in `scripts/lib.sh` and `get_tmux_option`
-//! in `scripts/helpers.sh`. Wrappers return `Option`/`Result` and never panic,
-//! so hooks and the TUI stay silent and non-fatal when no tmux is available.
+//! Wrappers return `Option`/`Result` and never panic, so hooks and the TUI stay
+//! silent and non-fatal when no tmux is available.
 
 use std::path::Path;
 use std::process::Command;
 
-/// The canonical per-pane collect format (spec 02). Fields, tab-separated:
+/// The canonical per-pane collect format. Fields, tab-separated:
 /// command, pane id, session, window index, window name, pane title.
 pub const COLLECT_FORMAT: &str =
     "#{pane_current_command}\t#{pane_id}\t#{session_name}\t#{window_index}\t#{window_name}\t#{pane_title}";
 
 /// Resolve the tmux binary: `tmux` on PATH → `/opt/homebrew/bin/tmux` →
-/// `/usr/local/bin/tmux`. Returns `None` if none resolve. Mirrors `cm_tmux`.
+/// `/usr/local/bin/tmux`. Returns `None` if none resolve.
 fn tmux_bin() -> Option<String> {
     // `tmux` via PATH: probe with `tmux -V` to emulate `command -v tmux`.
     if Command::new("tmux")
@@ -86,8 +85,7 @@ pub fn select_pane(target: &str) -> bool {
     run(&["select-pane", "-t", target]).is_some()
 }
 
-/// Parity with `get_tmux_option`: `show-option -gqv <opt>`; a non-empty stdout
-/// wins, else `default`.
+/// `show-option -gqv <opt>`; a non-empty stdout wins, else `default`.
 pub fn show_option(opt: &str, default: &str) -> String {
     match run(&["show-option", "-gqv", opt]) {
         Some(v) => {
@@ -102,12 +100,12 @@ pub fn show_option(opt: &str, default: &str) -> String {
     }
 }
 
-/// `set-hook -gpa pane-focus-in <command>` (append, never clobber). Spec 03.
+/// `set-hook -gpa pane-focus-in <command>` (append, never clobber).
 pub fn set_hook(event: &str, command: &str) -> bool {
     run(&["set-hook", "-gpa", event, command]).is_some()
 }
 
-/// `show-hooks -gp` — raw stdout (empty string if tmux is unavailable). Spec 03.
+/// `show-hooks -gp` — raw stdout (empty string if tmux is unavailable).
 pub fn show_hooks() -> String {
     run(&["show-hooks", "-gp"]).unwrap_or_default()
 }

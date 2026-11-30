@@ -1,7 +1,5 @@
-//! The always-on ratatui sidebar. Parity with `scripts/tui.sh` (layout, width
-//! adaptation, keys, tick-only refresh, session grouping) and `scripts/jump.sh`
-//! (jump/switch-client/select-pane). ratatui handles the no-flicker redraw the
-//! bash did by hand.
+//! The always-on ratatui sidebar: layout, width adaptation, keys, tick-only
+//! refresh, session grouping, and jump (switch-client + select-pane).
 //!
 //! Best run OUTSIDE tmux (e.g. a Ghostty split) so Enter switches your MAIN
 //! tmux client to the selected window while this pane stays put.
@@ -25,9 +23,9 @@ use crate::state;
 use crate::status::{self, IconMode};
 use crate::tmux;
 
-/// Entry point for the no-arg TUI (spec 04 dispatches here).
+/// Entry point for the no-arg TUI.
 pub fn run() -> io::Result<()> {
-    // Register the tmux pane-focus-in hook once (spec 03). Non-fatal.
+    // Register the tmux pane-focus-in hook once. Non-fatal.
     hooks::install_focus_hook();
 
     let refresh = parse_refresh(&tmux::show_option("@agent_monitor_refresh", "1.5"));
@@ -303,7 +301,8 @@ impl App {
         f.render_widget(List::new(items), area);
     }
 
-    /// One pane line, matching the two `printf` layouts in tui.sh.
+    /// One pane line, in one of two layouts: `wide` (badge + label) or narrow
+    /// (single icon).
     fn row_line(&self, row: &Row, i: usize, cols: usize, wide: bool, show_agent: bool) -> Line<'_> {
         let eff = status::effective_status(&row.status, row.unseen);
         let (uni, ascii, label, color_ansi) = status::status_style(eff);
@@ -323,7 +322,7 @@ impl App {
         let agent_len = row.agent.chars().count();
 
         if wide {
-            // ' %sw%-2s %-18s %b\e[2m%s\e[0m' → mark, w<win>, badge(18), tag, title.
+            // Columns: mark, w<win>, badge (width 18), agent tag, dim title.
             let glyph = match self.icons {
                 IconMode::Unicode => uni,
                 IconMode::Ascii => ascii,
@@ -337,7 +336,7 @@ impl App {
                     Style::default().fg(Color::Magenta),
                 ));
             }
-            // title width: cols - 26 - len(agent) - 1 (bash).
+            // title width: cols - 26 - len(agent) - 1.
             let tw = cols
                 .saturating_sub(26)
                 .saturating_sub(agent_len)
@@ -347,7 +346,7 @@ impl App {
                 Style::default().add_modifier(Modifier::DIM),
             ));
         } else {
-            // ' %s%s w%-2s %b\e[2m%s\e[0m' → mark, icon, w<win>, tag, title.
+            // Columns: mark, icon, w<win>, agent tag, dim title.
             let glyph = match self.icons {
                 IconMode::Unicode => uni,
                 IconMode::Ascii => ascii,
@@ -360,7 +359,7 @@ impl App {
                     Style::default().fg(Color::Magenta),
                 ));
             }
-            // title width: cols - 8 - (showagent ? len(agent)+1 : 0) (bash).
+            // title width: cols - 8 - (showagent ? len(agent)+1 : 0).
             let agent_cost = if show_agent { agent_len + 1 } else { 0 };
             let tw = cols.saturating_sub(8).saturating_sub(agent_cost);
             spans.push(Span::styled(
@@ -397,8 +396,8 @@ fn subagent_line(kind: &str, desc: &str, cols: usize) -> Line<'static> {
     ])
 }
 
-/// Map spec 01's ANSI color escape (from `status_style`) to a ratatui `Style`,
-/// so the TUI reuses the single glyph/color table instead of duplicating it.
+/// Map the ANSI color escape from `status_style` to a ratatui `Style`, so the
+/// TUI reuses the single glyph/color table instead of duplicating it.
 fn ansi_to_style(ansi: &str) -> Style {
     match ansi {
         "\x1b[36m" => Style::default().fg(Color::Cyan),
@@ -410,7 +409,6 @@ fn ansi_to_style(ansi: &str) -> Style {
 }
 
 /// Clip a string to `w` display columns, appending `…` when it overflows.
-/// Mirrors the bash `trunc`.
 fn trunc(s: &str, w: usize) -> String {
     if w == 0 {
         return String::new();
@@ -423,8 +421,8 @@ fn trunc(s: &str, w: usize) -> String {
     }
 }
 
-/// Switch the right client to the pane's session/window and focus it. Parity
-/// with `jump.sh`. All tmux calls are best-effort / non-fatal.
+/// Switch the right client to the pane's session/window and focus it. All tmux
+/// calls are best-effort / non-fatal.
 pub fn jump(pane_id: &str) {
     if pane_id.is_empty() {
         return;

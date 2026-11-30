@@ -1,4 +1,4 @@
-//! The single read-only data source. Parity with `scripts/collect.sh`.
+//! The single read-only data source.
 //!
 //! Emits one row per coding-agent pane, in column order:
 //!   pane_id, session, win_index, win_name, status, unseen, agent, display_title
@@ -10,7 +10,7 @@ use crate::state;
 use crate::status::{self, TitleStatus};
 use crate::tmux;
 
-/// One collected agent pane. Column order matches the TSV and `collect.sh`.
+/// One collected agent pane. Column order matches the TSV output.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
     pub pane_id: String,
@@ -41,9 +41,9 @@ impl Row {
     }
 }
 
-/// Pure status precedence, extracted for testing. Mirrors the `if/elif` ladder
-/// in `collect.sh` EXACTLY (order matters — it self-heals a stale attention
-/// flag). `unseen` is intentionally NOT an input: collect only passes it through.
+/// Pure status precedence, extracted for testing. Order matters — it self-heals
+/// a stale attention flag. `unseen` is intentionally NOT an input: collect only
+/// passes it through.
 ///
 /// 1. working glyph → `working` (self-heals a stale attention stamp)
 /// 2. attention stamp that is still fresh → `attention`
@@ -64,8 +64,7 @@ pub fn precedence(title: TitleStatus, stamped_state: Option<&str>, ts_fresh: boo
     }
 }
 
-/// Whole-word membership test against a space-separated agent list, mirroring
-/// the bash `case " $AGENTS " in *" $cmd "*)`.
+/// Whole-word membership test against a space-separated agent list.
 fn is_agent(agents: &str, cmd: &str) -> bool {
     !cmd.is_empty() && agents.split_whitespace().any(|a| a == cmd)
 }
@@ -120,8 +119,7 @@ pub fn collect() -> Vec<Row> {
         });
     }
 
-    // Sort by session name, then window index (numeric), like
-    // `sort -t$'\t' -k2,2 -k3,3n`.
+    // Sort by session name, then window index (numeric).
     rows.sort_by(|a, b| {
         a.session
             .cmp(&b.session)
@@ -135,7 +133,7 @@ fn win_sort_key(win: &str) -> i64 {
     win.parse::<i64>().unwrap_or(i64::MAX)
 }
 
-/// Print collected rows as TSV (the `collect` subcommand; spec 04 dispatches it).
+/// Print collected rows as TSV (the `collect` subcommand).
 pub fn print_tsv() {
     let mut out = String::new();
     for row in collect() {
@@ -167,9 +165,9 @@ mod tests {
     fn stale_attention_stamp_is_not_treated_as_fresh_attention() {
         // A stale attention stamp (past TTL) is ignored by the fresh-attention
         // branch (step 2). With no working/idle glyph it then falls through to
-        // step 4 (`-n "$sstate"`), which passes the stamped value through —
-        // exactly as collect.sh does. So the *fresh-attention* path is what gets
-        // skipped; the stamp itself still surfaces.
+        // step 4, which passes the stamped value through. So the
+        // *fresh-attention* path is what gets skipped; the stamp itself still
+        // surfaces.
         assert_eq!(
             precedence(TitleStatus::Unknown, Some("attention"), false),
             "attention"

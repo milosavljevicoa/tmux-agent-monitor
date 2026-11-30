@@ -1,13 +1,10 @@
 //! Write/integration path: short-lived subcommands invoked by Claude Code hooks
 //! and the tmux pane-focus-in hook, plus the `settings.json` installers.
 //!
-//! Parity with the bash scripts `scripts/state.sh`, `scripts/notify.sh`,
-//! `cm_install_focus_hook` in `scripts/lib.sh`, and
-//! `hooks/install.sh` / `hooks/uninstall.sh`. Desktop dispatch no longer lives
-//! here — the `notify` hook only reclassifies and stamps pane state; the
-//! always-on sidebar owns all notification dispatch.
+//! Desktop dispatch does not live here — the `notify` hook only reclassifies and
+//! stamps pane state; the always-on sidebar owns all notification dispatch.
 //!
-//! ## Public surface (spec 04 wires these to subcommands)
+//! ## Public surface (wired to subcommands in `main.rs`)
 //! - `run_working()`            — `hook working`  (UserPromptSubmit)
 //! - `seen(pane_id)`            — `hook seen <pane_id>` (tmux focus hook)
 //! - `notify(event)`           — `notify attention|done` (Stop/Notification/…)
@@ -32,11 +29,11 @@ use crate::config;
 use crate::state;
 use crate::tmux;
 
-/// The inert marker embedded in every command we add, used by the idempotent
-/// clean + uninstall to match our own entries. Mirrors the bash `# tmux-agent-monitor`.
+/// The inert marker embedded in every command we add (as a trailing shell
+/// comment), used by the idempotent clean + uninstall to match our own entries.
 const MARKER: &str = "tmux-agent-monitor";
 
-// --- hook stamping (parity with state.sh) ------------------------------------
+// --- hook stamping -----------------------------------------------------------
 
 /// `hook working` — from the UserPromptSubmit hook. Reads `$TMUX_PANE`; if empty,
 /// does nothing. Stamps state=working, unseen=0, ts=now.
@@ -60,7 +57,7 @@ fn tmux_pane() -> Option<String> {
     std::env::var("TMUX_PANE").ok().filter(|p| !p.is_empty())
 }
 
-// --- notify (parity with notify.sh, Level-1 simplified) ----------------------
+// --- notify ------------------------------------------------------------------
 
 /// The "waiting for your input" reclassify rule (pure, testable).
 ///
@@ -190,12 +187,12 @@ fn extract_subagent_done(json: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-// --- focus hook registration (parity with cm_install_focus_hook) -------------
+// --- focus hook registration -------------------------------------------------
 
 /// Register the tmux pane-focus-in hook that clears a pane's unseen badge when
 /// you focus it. Called by the TUI at startup. Non-fatal: returns quietly if no
-/// tmux server is running. Deduped on the `tmux-agent-monitor` marker and
-/// appended (`-gpa`) so a user's own hook is never clobbered.
+/// tmux server is running. Deduped on the `MARKER` and appended (`-gpa`) so a
+/// user's own hook is never clobbered.
 pub fn install_focus_hook() {
     if tmux::tmux().is_none() {
         return;
@@ -217,7 +214,7 @@ fn current_exe_string() -> Option<String> {
         .and_then(|p| p.to_str().map(|s| s.to_string()))
 }
 
-// --- settings.json installers (parity with hooks/install.sh, no jq) ----------
+// --- settings.json installers (native JSON, no jq) ---------------------------
 
 /// `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`.
 fn settings_path() -> PathBuf {
@@ -238,8 +235,8 @@ fn backup_name(settings: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Local-time `date +%Y%m%d%H%M%S`, via the `date` CLI for parity; falls back to
-/// unix seconds if `date` is unavailable.
+/// Local-time `date +%Y%m%d%H%M%S`, via the `date` CLI; falls back to unix
+/// seconds if `date` is unavailable.
 fn timestamp() -> String {
     Command::new("date")
         .args(["+%Y%m%d%H%M%S"])
@@ -336,8 +333,8 @@ fn install_entries(exe: &str) -> [(&'static str, Option<&'static str>, String); 
 }
 
 /// Pure settings.json install transform, operating on an in-memory `Value` with
-/// no disk I/O (unit-testable). Mirrors the `jq` program in `hooks/install.sh`:
-/// idempotent clean of our marker → optional prune of noisy built-ins → add ours.
+/// no disk I/O (unit-testable): idempotent clean of our marker → optional prune
+/// of noisy built-ins → add ours.
 pub fn transform_install(root: &mut Value, exe: &str, prune: bool) {
     let hooks = ensure_hooks_object(root);
 
@@ -367,9 +364,8 @@ pub fn transform_install(root: &mut Value, exe: &str, prune: bool) {
     drop_empty_groups(hooks);
 }
 
-/// Pure settings.json uninstall transform (unit-testable). Mirrors
-/// `hooks/uninstall.sh`: strip our marked entries across every hook event and
-/// drop any group that becomes empty.
+/// Pure settings.json uninstall transform (unit-testable): strip our marked
+/// entries across every hook event and drop any group that becomes empty.
 pub fn transform_uninstall(root: &mut Value) {
     let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) else {
         return;
@@ -398,8 +394,7 @@ fn ensure_hooks_object(root: &mut Value) -> &mut serde_json::Map<String, Value> 
 }
 
 /// For one hook event: within each group, drop inner hooks whose command matches
-/// `pred`; mirrors the jq `clean($sub)` with `select(... | not)`. Missing group
-/// is a no-op.
+/// `pred`. Missing group is a no-op.
 fn clean_group<F>(hooks: &mut serde_json::Map<String, Value>, event: &str, pred: F)
 where
     F: Fn(&str) -> bool,
@@ -439,8 +434,7 @@ fn append_entry(
 }
 
 /// Drop groups with an empty inner `hooks` array, then drop any event whose group
-/// array is now empty. Mirrors the jq `map(select((.hooks|length) > 0))` plus the
-/// cleanup that removes empty event keys.
+/// array is now empty.
 fn drop_empty_groups(hooks: &mut serde_json::Map<String, Value>) {
     let events: Vec<String> = hooks.keys().cloned().collect();
     for event in &events {

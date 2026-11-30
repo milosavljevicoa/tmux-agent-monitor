@@ -202,9 +202,9 @@ fn fit_locations(locs: &[&str], width: usize) -> String {
     body
 }
 
-/// Parity with `cm_is_focused`: the pane is the active pane of the active window
-/// of an attached session when the flags match `11[1-9]*`. A failed/empty
-/// display-message is treated as not-focused (non-fatal).
+/// The pane is focused when it is the active pane of the active window of an
+/// attached session (flags match `11[1-9]*`). A failed/empty display-message is
+/// treated as not-focused (non-fatal).
 fn is_focused(pane: &str) -> bool {
     let flags = match tmux::display_message(pane, "#{pane_active}#{window_active}#{session_attached}")
     {
@@ -214,8 +214,8 @@ fn is_focused(pane: &str) -> bool {
     focus_flags_match(&flags)
 }
 
-/// Match the bash `11[1-9]*` glob: active pane, active window, and at least one
-/// attached session.
+/// Match `11[1-9]*`: active pane, active window, and at least one attached
+/// session.
 fn focus_flags_match(flags: &str) -> bool {
     let bytes = flags.as_bytes();
     bytes.len() >= 3 && bytes[0] == b'1' && bytes[1] == b'1' && matches!(bytes[2], b'1'..=b'9')

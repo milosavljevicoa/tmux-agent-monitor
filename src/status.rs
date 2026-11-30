@@ -1,8 +1,4 @@
 //! Pure status classification and presentation. No I/O.
-//!
-//! Parity with the title-glyph and status-icon helpers in `scripts/lib.sh`
-//! (`cm_title_status`, `cm_title_text`, `cm_effective_status`, `cm_icon`,
-//! `cm_badge`).
 
 /// Classification of a pane title's leading glyph (as emitted by Claude Code).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +19,7 @@ pub enum IconMode {
 }
 
 /// Classify a pane title by its leading glyph, at the byte level (no UTF-8
-/// decoding needed). Mirrors `cm_title_status`:
+/// decoding needed):
 ///   braille spinner U+2800..U+28FF (UTF-8 `e2 a0..a3 xx`) → Working
 ///   sparkle U+2733 ✳               (UTF-8 `e2 9c b3`)     → Idle
 ///   anything else / empty                                 → Unknown
@@ -43,8 +39,8 @@ pub fn title_status(title: &str) -> TitleStatus {
 }
 
 /// Strip a recognized leading glyph plus the following space for clean display.
-/// Mirrors `cm_title_text`: if the title is classified, drop everything up to
-/// and including the first space (`${1#* }`); otherwise return it unchanged.
+/// If the title is classified, drop everything up to and including the first
+/// space; otherwise return it unchanged.
 pub fn title_text(title: &str) -> &str {
     if title_status(title) == TitleStatus::Unknown {
         title
@@ -56,7 +52,7 @@ pub fn title_text(title: &str) -> &str {
     }
 }
 
-/// Fold "idle + unseen" into "done". Mirrors `cm_effective_status`.
+/// Fold "idle + unseen" into "done".
 pub fn effective_status(status: &str, unseen: u8) -> &str {
     if status == "idle" && unseen == 1 {
         "done"
@@ -66,9 +62,9 @@ pub fn effective_status(status: &str, unseen: u8) -> &str {
 }
 
 /// Single source of truth for the glyph/label/color mapping, shared by `icon`,
-/// `badge`, and (spec 02) the TUI renderer. Returns
-/// `(unicode_glyph, ascii_glyph, label, ansi_color)`. The default arm (`idle`
-/// and any unrecognized status) matches the `*` case in bash.
+/// `badge`, and the TUI renderer. Returns
+/// `(unicode_glyph, ascii_glyph, label, ansi_color)`. The default arm covers
+/// `idle` and any unrecognized status.
 pub fn status_style(eff: &str) -> (&'static str, &'static str, &'static str, &'static str) {
     match eff {
         "working" => ("▶", ">", "working", "\x1b[36m"),
@@ -79,10 +75,10 @@ pub fn status_style(eff: &str) -> (&'static str, &'static str, &'static str, &'s
     }
 }
 
-// The ANSI `icon`/`badge` renderers are the parity reference for `cm_icon`/
-// `cm_badge` and are covered by unit tests. The shipped binary colors rows via
-// `status_style` + ratatui `Style` instead, so these aren't called at runtime —
-// kept (and allowed) as the canonical ANSI mapping for any ANSI context.
+// The ANSI `icon`/`badge` renderers below are covered by unit tests. The shipped
+// binary colors rows via `status_style` + ratatui `Style` instead, so these
+// aren't called at runtime — kept (and allowed) as the canonical ANSI mapping
+// for any ANSI context.
 #[allow(dead_code)]
 const RESET: &str = "\x1b[0m";
 
@@ -95,14 +91,14 @@ fn glyph(eff: &str, mode: IconMode) -> (&'static str, &'static str) {
     }
 }
 
-/// Colored status icon only. Mirrors `cm_icon`.
+/// Colored status icon only.
 #[allow(dead_code)]
 pub fn icon(eff: &str, mode: IconMode) -> String {
     let (g, color) = glyph(eff, mode);
     format!("{color}{g}{RESET}")
 }
 
-/// Colored "ICON LABEL". Mirrors `cm_badge`.
+/// Colored "ICON LABEL".
 #[allow(dead_code)]
 pub fn badge(eff: &str, mode: IconMode) -> String {
     let (uni, ascii, label, color) = status_style(eff);

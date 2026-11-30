@@ -25,8 +25,8 @@ All notable changes to this project are documented here. Format loosely follows
   option. Each row is tagged with which agent it is.
 - `running` status for agents that are present but don't expose a working/idle
   state in their pane title.
-- Always-on live side pane (`agent-monitor` / `scripts/tui.sh`), grouped by
-  session with jump-to-window, width-aware for a narrow sidebar.
+- Always-on live side pane (`agent-monitor`), grouped by session with
+  jump-to-window, width-aware for a narrow sidebar.
 - Status detection with no setup: `working` / `idle` from an agent's pane title
   glyph (Claude Code today); `needs attention` / `done` from optional hooks.
 - Focus-aware, cross-platform desktop notifications (macOS / Linux) labeled with

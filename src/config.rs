@@ -1,5 +1,5 @@
-//! Shared config/env constants referenced across the collect, hooks, and TUI
-//! modules. Parity with the `CM_*` constants in `scripts/lib.sh`.
+//! Shared config/env constants and defaults, referenced across the collect,
+//! hooks, and TUI modules.
 
 /// Env var overriding the per-pane state directory.
 pub const ENV_STATE_DIR: &str = "CM_STATE_DIR";
@@ -10,20 +10,18 @@ pub const ENV_ATTENTION_TTL: &str = "CM_ATTENTION_TTL";
 /// Env var overriding the default agent command list.
 pub const ENV_AGENTS_DEFAULT: &str = "CM_AGENTS_DEFAULT";
 
-/// Env var pointing Claude Code at a non-default config dir (used by spec 03).
+/// Env var pointing Claude Code at a non-default config dir (for `install-hooks`).
 pub const ENV_CLAUDE_CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 
-/// Default seconds an attention flag stays fresh (6h). Matches `CM_ATTENTION_TTL`.
+/// Default seconds an attention flag stays fresh (6h).
 pub const ATTENTION_TTL_DEFAULT: i64 = 21600;
 
 /// Default coding-agent CLI command names matched against `pane_current_command`.
-/// Matches `CM_AGENTS_DEFAULT` in `scripts/lib.sh`.
 pub const AGENTS_DEFAULT: &str =
     "claude codex copilot gemini aider cursor-agent opencode amp goose qwen crush";
 
 /// Default coalescing window for "done" desktop notifications, in seconds. The
-/// default for the tmux option `@agent_monitor_notify_window`, read via
-/// `tmux::show_option` and parsed like `@agent_monitor_refresh`.
+/// default for the tmux option `@agent_monitor_notify_window`.
 pub const NOTIFY_WINDOW_DEFAULT_SECS: f64 = 15.0;
 
 /// Attention TTL in seconds, honoring the `CM_ATTENTION_TTL` override.
